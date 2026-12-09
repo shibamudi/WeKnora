@@ -8,12 +8,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
 	werrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/google/uuid"
 )
+
 // ListTenantsParams defines parameters for listing tenants with filtering and pagination
 type ListTenantsParams struct {
 	Page     int    // Page number for pagination
@@ -96,6 +97,7 @@ func (s *tenantService) CreateTenant(ctx context.Context, tenant *types.Tenant) 
 	logger.Infof(ctx, "Tenant created successfully, ID: %d, name: %s", tenant.ID, tenant.Name)
 
 	s.populateDefaultModelSettings(ctx, tenant)
+	s.populateDefaultParserEngineConfig(ctx, tenant)
 	sandboxConfigID := s.populateDefaultSandboxConfig(ctx, tenant)
 	s.populateBuiltinAgentConfigs(ctx, tenant, sandboxConfigID)
 
@@ -186,6 +188,46 @@ func (s *tenantService) populateDefaultModelSettings(ctx context.Context, tenant
 	}
 }
 
+// populateDefaultParserEngineConfig copies the deployment-wide MinerU env
+// defaults (MINERU_ENDPOINT / MINERU_SERVER_API_KEY) into a new workspace's
+// ParserEngineConfig, so the parser settings page shows the effective engine
+// configuration the same way populateDefaultModelSettings surfaces default
+// models. Values already present on the tenant (e.g. a workspace created via
+// the SystemAdmin API with explicit config) are never overwritten; runtime
+// parsing still layers env under tenant values via ToOverridesMap.
+func (s *tenantService) populateDefaultParserEngineConfig(ctx context.Context, tenant *types.Tenant) {
+	if tenant == nil || tenant.ID == 0 {
+		return
+	}
+	endpoint := strings.TrimSpace(os.Getenv("MINERU_ENDPOINT"))
+	if endpoint == "" {
+		return
+	}
+	cfg := tenant.ParserEngineConfig
+	if cfg == nil {
+		cfg = &types.ParserEngineConfig{}
+	}
+	changed := false
+	if strings.TrimSpace(cfg.MinerUEndpoint) == "" {
+		cfg.MinerUEndpoint = endpoint
+		changed = true
+	}
+	if apiKey := strings.TrimSpace(os.Getenv("MINERU_SERVER_API_KEY")); apiKey != "" &&
+		strings.TrimSpace(cfg.MinerUServerAPIKey) == "" {
+		cfg.MinerUServerAPIKey = apiKey
+		changed = true
+	}
+	if !changed {
+		return
+	}
+	tenant.ParserEngineConfig = cfg
+	if err := s.repo.UpdateTenant(ctx, tenant); err != nil {
+		logger.Warnf(ctx, "[tenant] failed to persist default parser engine config for tenant %d: %v", tenant.ID, err)
+		return
+	}
+	logger.Infof(ctx, "[tenant] populated default parser engine config for tenant %d: mineru endpoint=%s", tenant.ID, endpoint)
+}
+
 // populateDefaultSandboxConfig creates a default Docker sandbox config for
 // new workspaces when WEKNORA_SANDBOX_DOCKER_ENABLED=true. Uses the default
 // sandbox image and conservative resource limits. Admins can override via
@@ -198,7 +240,7 @@ func (s *tenantService) populateDefaultSandboxConfig(ctx context.Context, tenant
 		return ""
 	}
 	cfg := &types.TenantSandboxConfig{
-		SandboxType:      "docker",
+		SandboxType:       "docker",
 		DefaultTimeoutSec: 300,
 		Docker: &types.DockerSandboxConfig{
 			Image: "wechatopenai/weknora-sandbox:latest",
