@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
@@ -53,10 +54,27 @@ var builtinModelEnvPattern = regexp.MustCompile(`\${([^}]+)}`)
 // corresponding os.Getenv value. Unset vars are left as the literal ${NAME}
 // so misconfiguration surfaces visibly in downstream provider calls instead
 // of failing silently with an empty token.
+//
+// Supports ${PRIMARY:-FALLBACK} syntax: if PRIMARY is unset/empty, FALLBACK
+// is resolved as another environment variable name. This lets yaml entries
+// declare a model-specific override with a shared default, e.g.
+//
+//	base_url: ${DEFAULT_BASE_URL:-LLM_BASE_URL}
 func interpolateBuiltinModelEnv(s string) string {
 	return builtinModelEnvPattern.ReplaceAllStringFunc(s, func(m string) string {
-		name := m[2 : len(m)-1]
-		if v := os.Getenv(name); v != "" {
+		inner := m[2 : len(m)-1]
+		if idx := strings.Index(inner, ":-"); idx >= 0 {
+			primary := inner[:idx]
+			fallback := inner[idx+2:]
+			if v := os.Getenv(primary); v != "" {
+				return v
+			}
+			if v := os.Getenv(fallback); v != "" {
+				return v
+			}
+			return m
+		}
+		if v := os.Getenv(inner); v != "" {
 			return v
 		}
 		return m

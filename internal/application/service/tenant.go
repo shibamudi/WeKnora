@@ -140,6 +140,39 @@ func (s *tenantService) populateDefaultModelSettings(ctx context.Context, tenant
 		}
 	}
 
+	// Fallback: if no second is_default KnowledgeQA model filled the utility
+	// slot, use builtin-llm-flash (the YAML-defined lightweight model) so
+	// workspaces get a utility model without requiring is_default=true on
+	// two models of the same type (which LoadBuiltinModelsConfig and
+	// ClearDefaultByType would not preserve).
+	if ds.UtilityModelID == "" {
+		for _, m := range models {
+			if m != nil && m.ID == "builtin-llm-utility" && m.Status == types.ModelStatusActive {
+				ds.UtilityModelID = m.ID
+				break
+			}
+		}
+	}
+
+	// Fallback: pick a vision-capable builtin KnowledgeQA model as VLM.
+	// Prefer utility (lighter), then chat.
+	if ds.VLMModelID == "" {
+		for _, preferred := range []string{ds.UtilityModelID, ds.ChatModelID} {
+			if preferred == "" {
+				continue
+			}
+			for _, m := range models {
+				if m != nil && m.ID == preferred && m.Parameters.SupportsVision {
+					ds.VLMModelID = m.ID
+					break
+				}
+			}
+			if ds.VLMModelID != "" {
+				break
+			}
+		}
+	}
+
 	if ds.ChatModelID == "" && ds.EmbeddingModelID == "" && ds.RerankModelID == "" {
 		return
 	}

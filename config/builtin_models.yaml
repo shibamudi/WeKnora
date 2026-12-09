@@ -3,20 +3,55 @@ builtin_models:
     type: KnowledgeQA
     source: remote
     is_default: true
-    name: ${LLM_MODEL_NAME}
+    name: ${DEFAULT_MODEL_NAME}
     parameters:
-      base_url: ${LLM_BASE_URL}
-      api_key: ${LLM_API_KEY}
+      base_url: ${DEFAULT_BASE_URL:-LLM_BASE_URL}
+      api_key: ${DEFAULT_API_KEY:-LLM_API_KEY}
       provider: openai
+      supports_vision: ${DEFAULT_SUPPORTS_VISION}
+      spec:
+        compat:
+          thinking_format: ${DEFAULT_THINKING_FORMAT}
+        context_window: ${DEFAULT_CONTEXT_WINDOW}
+        max_output_tokens: ${DEFAULT_MAX_OUTPUT_TOKENS}
 
-  - id: builtin-llm-flash
+  - id: builtin-llm-utility
     type: KnowledgeQA
     source: remote
     name: ${UTILITY_MODEL_NAME}
     parameters:
-      base_url: ${LLM_BASE_URL}
-      api_key: ${LLM_API_KEY}
+      base_url: ${UTILITY_BASE_URL:-LLM_BASE_URL}
+      api_key: ${UTILITY_API_KEY:-LLM_API_KEY}
       provider: openai
+      supports_vision: ${UTILITY_SUPPORTS_VISION}
+      spec:
+        compat:
+          thinking_format: ${UTILITY_THINKING_FORMAT}
+        context_window: ${UTILITY_CONTEXT_WINDOW}
+        max_output_tokens: ${UTILITY_MAX_OUTPUT_TOKENS}
+
+  # 视觉模型 — 取消注释并在 .env 中设置 VLM_* 变量后启用
+  # - id: builtin-vlm-default
+  #   type: VLLM
+  #   source: remote
+  #   is_default: true
+  #   name: ${VLM_MODEL_NAME}
+  #   parameters:
+  #     base_url: ${VLM_BASE_URL:-LLM_BASE_URL}
+  #     api_key: ${VLM_API_KEY:-LLM_API_KEY}
+  #     provider: openai
+  #     supports_vision: true
+
+  # 语音模型 — 取消注释并在 .env 中设置 ASR_* 变量后启用
+  # - id: builtin-asr-default
+  #   type: ASR
+  #   source: remote
+  #   is_default: true
+  #   name: ${ASR_MODEL_NAME}
+  #   parameters:
+  #     base_url: ${ASR_BASE_URL:-LLM_BASE_URL}
+  #     api_key: ${ASR_API_KEY:-LLM_API_KEY}
+  #     provider: openai
 
   - id: builtin-embedding-default
     type: Embedding
@@ -24,8 +59,8 @@ builtin_models:
     is_default: true
     name: ${EMBEDDING_MODEL_NAME}
     parameters:
-      base_url: ${EMBEDDING_BASE_URL}
-      api_key: ${EMBEDDING_API_KEY}
+      base_url: ${EMBEDDING_BASE_URL:-LLM_BASE_URL}
+      api_key: ${EMBEDDING_API_KEY:-LLM_API_KEY}
       provider: openai
       embedding_parameters:
         dimension: 1024
@@ -36,6 +71,6 @@ builtin_models:
     is_default: true
     name: ${RERANK_MODEL_NAME}
     parameters:
-      base_url: ${RERANK_BASE_URL}
-      api_key: ${RERANK_API_KEY}
+      base_url: ${RERANK_BASE_URL:-LLM_BASE_URL}
+      api_key: ${RERANK_API_KEY:-LLM_API_KEY}
       provider: generic
