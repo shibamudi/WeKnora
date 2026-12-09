@@ -503,7 +503,7 @@ func (c *CustomAgentConfig) ResolveChatParserEngine(fileType string) string {
 			}
 		}
 	}
-	return DefaultParserEngine(fileType)
+	return DefaultParserEngineForOverrides(fileType, nil)
 }
 
 // Value implements driver.Valuer interface for CustomAgentConfig

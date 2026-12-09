@@ -392,16 +392,45 @@ func (c *ParserEngineConfig) ResolveChatParserEngine(fileType string) string {
 			}
 		}
 	}
-	return DefaultParserEngine(fileType)
+	return DefaultParserEngineForOverrides(fileType, c.ToOverridesMap())
+}
+
+// parserEngineEnvDefaults reads deployment-wide parser engine defaults from
+// the environment: MINERU_ENDPOINT (self-hosted MinerU service URL) and
+// MINERU_SERVER_API_KEY (that service's --api-key). It returns nil when
+// neither is set so callers keep their "no overrides" path unchanged.
+func parserEngineEnvDefaults() map[string]string {
+	var m map[string]string
+	if v := strings.TrimSpace(os.Getenv("MINERU_ENDPOINT")); v != "" {
+		if m == nil {
+			m = make(map[string]string)
+		}
+		m["mineru_endpoint"] = v
+	}
+	if v := strings.TrimSpace(os.Getenv("MINERU_SERVER_API_KEY")); v != "" {
+		if m == nil {
+			m = make(map[string]string)
+		}
+		m["mineru_server_api_key"] = v
+	}
+	return m
 }
 
 // ToOverridesMap returns a map suitable for ParserEngineOverrides in parse requests.
 // Keys are snake_case (mineru_endpoint, mineru_api_key, etc.).
+//
+// The map starts from the deployment-wide environment defaults (see
+// parserEngineEnvDefaults), so a workspace whose ParserEngineConfig was never
+// saved still inherits MINERU_* settings; values set on the tenant config
+// override them — the precedence this struct's fields document.
 func (c *ParserEngineConfig) ToOverridesMap() map[string]string {
+	m := parserEngineEnvDefaults()
 	if c == nil {
-		return nil
+		return m
 	}
-	m := make(map[string]string)
+	if m == nil {
+		m = make(map[string]string)
+	}
 	if c.MinerUEndpoint != "" {
 		m["mineru_endpoint"] = c.MinerUEndpoint
 	}

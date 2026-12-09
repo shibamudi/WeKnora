@@ -3,6 +3,7 @@ package types
 import (
 	"database/sql/driver"
 	"encoding/json"
+	"os"
 	"strings"
 	"time"
 
@@ -338,6 +339,43 @@ func DefaultParserEngine(fileType string) string {
 		}
 	}
 	return defaultParserEngineByType[ft]
+}
+
+// mineruEngineName repeats docparser.MinerUEngineName: types cannot import
+// the engine registry (the registry imports types), the same way
+// defaultParserEngineByType repeats "markitdown".
+const mineruEngineName = "mineru"
+
+// DefaultParserEngineForOverrides resolves the type-level default engine
+// with runtime parser overrides: PDF prefers a configured self-hosted
+// MinerU service instead of the docreader builtin path. The endpoint comes
+// from the overrides map (workspace config layered over the MINERU_ENDPOINT
+// deployment default); nil overrides resolve the env default only, which
+// covers call sites without per-request context such as agent chat rules.
+// KB parser rules always win — this only replaces the type-level default,
+// the same role a linked anydoc plays for office formats.
+func DefaultParserEngineForOverrides(fileType string, overrides map[string]string) string {
+	engine := DefaultParserEngine(fileType)
+	if engine != "" || normalizeParserFileType(fileType) != "pdf" {
+		return engine
+	}
+	endpoint := strings.TrimSpace(overrides["mineru_endpoint"])
+	if endpoint == "" {
+		endpoint = strings.TrimSpace(os.Getenv("MINERU_ENDPOINT"))
+	}
+	if endpoint != "" {
+		return mineruEngineName
+	}
+	return engine
+}
+
+// ResolveParserEngineForOverrides matches ResolveParserEngine but layers
+// runtime parser overrides into the type-level default.
+func (c ChunkingConfig) ResolveParserEngineForOverrides(fileType string, overrides map[string]string) string {
+	if rule := c.ResolveParserEngineRule(fileType); rule != nil {
+		return rule.Engine
+	}
+	return DefaultParserEngineForOverrides(fileType, overrides)
 }
 
 // ResolveParserEngine returns the engine name for the given file type

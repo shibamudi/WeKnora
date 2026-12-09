@@ -339,7 +339,7 @@ func isValidFileType(fileName string) bool {
 // getParserEngineOverridesFromContext returns parser engine overrides from tenant in context.
 func getParserEngineOverridesFromContext(ctx context.Context) map[string]string {
 	if v := ctx.Value(types.TenantInfoContextKey); v != nil {
-		if tenant, ok := v.(*types.Tenant); ok && tenant != nil && tenant.ParserEngineConfig != nil {
+		if tenant, ok := v.(*types.Tenant); ok && tenant != nil {
 			return tenant.ParserEngineConfig.ToOverridesMap()
 		}
 	}

@@ -55,3 +55,23 @@ func TestParserEngineConfigToOverridesMapResolvesMinerUParseMethod(t *testing.T)
 	legacy := (&ParserEngineConfig{MinerUEnableOCR: &falseValue}).ToOverridesMap()
 	assert.Equal(t, MinerUParseMethodText, legacy["mineru_parse_method"])
 }
+
+func TestParserEngineConfigToOverridesMapLayersEnvDefaults(t *testing.T) {
+	t.Setenv("MINERU_ENDPOINT", "http://mineru:8000")
+	t.Setenv("MINERU_SERVER_API_KEY", "server-secret")
+
+	envOnly := (*ParserEngineConfig)(nil).ToOverridesMap()
+	assert.Equal(t, "http://mineru:8000", envOnly["mineru_endpoint"])
+	assert.Equal(t, "server-secret", envOnly["mineru_server_api_key"])
+
+	tenantWins := (&ParserEngineConfig{MinerUEndpoint: "http://workspace-mineru:8000"}).ToOverridesMap()
+	assert.Equal(t, "http://workspace-mineru:8000", tenantWins["mineru_endpoint"])
+	// Keys the tenant leaves unset keep the deployment default.
+	assert.Equal(t, "server-secret", tenantWins["mineru_server_api_key"])
+}
+
+func TestParserEngineConfigToOverridesMapWithoutEnvReturnsNil(t *testing.T) {
+	t.Setenv("MINERU_ENDPOINT", "")
+	t.Setenv("MINERU_SERVER_API_KEY", "")
+	assert.Nil(t, (*ParserEngineConfig)(nil).ToOverridesMap())
+}

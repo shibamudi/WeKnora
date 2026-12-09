@@ -4633,7 +4633,7 @@ func (s *knowledgeService) convert(
 		}
 	}
 
-	parserEngine := eff.ChunkingConfig.ResolveParserEngine(fileType)
+	parserEngine := eff.ChunkingConfig.ResolveParserEngineForOverrides(fileType, mergedOverrides)
 	if isURL {
 		parserEngine = eff.ChunkingConfig.ResolveParserEngine("url")
 	}
@@ -4835,7 +4835,7 @@ func (s *knowledgeService) preflightReparseEngine(
 	overrides := MergeParserEngineOverrides(s.getParserEngineOverridesFromContext(ctx), uploadOverrides)
 	applyParserRuleOverrides(overrides, eff.ChunkingConfig, fileType)
 
-	engine := eff.ChunkingConfig.ResolveParserEngine(fileType)
+	engine := eff.ChunkingConfig.ResolveParserEngineForOverrides(fileType, overrides)
 	if isURL {
 		engine = eff.ChunkingConfig.ResolveParserEngine("url")
 	}

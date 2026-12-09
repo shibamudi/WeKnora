@@ -430,9 +430,7 @@ func (h *SystemHandler) ListParserEngines(c *gin.Context) {
 	var overrides map[string]string
 	if v, exists := c.Get(types.TenantInfoContextKey.String()); exists {
 		if tenant, ok := v.(*types.Tenant); ok && tenant != nil {
-			if tenant.ParserEngineConfig != nil {
-				overrides = tenant.ParserEngineConfig.ToOverridesMap()
-			}
+			overrides = tenant.ParserEngineConfig.ToOverridesMap()
 			if creds := tenant.Credentials.GetWeKnoraCloud(); creds != nil {
 				if overrides == nil {
 					overrides = make(map[string]string)
@@ -492,9 +490,7 @@ func (h *SystemHandler) ReconnectDocReader(c *gin.Context) {
 	var overrides map[string]string
 	if v, exists := c.Get(types.TenantInfoContextKey.String()); exists {
 		if tenant, ok := v.(*types.Tenant); ok && tenant != nil {
-			if tenant.ParserEngineConfig != nil {
-				overrides = tenant.ParserEngineConfig.ToOverridesMap()
-			}
+			overrides = tenant.ParserEngineConfig.ToOverridesMap()
 			if creds := tenant.Credentials.GetWeKnoraCloud(); creds != nil {
 				if overrides == nil {
 					overrides = make(map[string]string)

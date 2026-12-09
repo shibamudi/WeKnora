@@ -214,6 +214,9 @@ function getEngineOptions(extensions: string[]): EngineOption[] {
 //   preferAnydocWhenAvailable in internal/infrastructure/docparser/engines.go
 //   simpleFormats in internal/infrastructure/docparser/builtin_converter.go
 //   defaultParserEngineByType in internal/types/knowledgebase.go
+//   DefaultParserEngineForOverrides in internal/types/knowledgebase.go (PDF
+//   prefers a configured MinerU service; engine availability here reflects
+//   the endpoint being configured via env or workspace settings)
 // DefaultParserEngine returns "" when nothing is pinned for a type, which sends
 // simple formats to the Go reader and everything else to docreader builtin.
 const simpleFileTypes = new Set([
@@ -238,6 +241,9 @@ function defaultEngineForFileType(
     engines.some(e => e.available && e.name === name && e.fileTypes.includes(ext))
   if (!simpleFileTypes.has(ext) && !noAnydocFileTypes.has(ext) && usable('anydoc')) {
     return 'anydoc'
+  }
+  if (ext === 'pdf' && usable('mineru')) {
+    return 'mineru'
   }
   const pinned = pinnedEngineByFileType[ext]
   if (pinned && usable(pinned)) return pinned
