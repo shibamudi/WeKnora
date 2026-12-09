@@ -70,7 +70,7 @@ func TestDataAnalysisSharedKBUsesOwnerStorageBackend(t *testing.T) {
 		ID: "shared-document", KnowledgeBaseID: "shared-kb", TenantID: 1,
 		FileType: "csv", FileName: "data.csv", FilePath: filePath,
 	}
-	tenantService := appservice.NewTenantService(repository.NewTenantRepository(gormDB), storageRepo, nil)
+	tenantService := appservice.NewTenantService(repository.NewTenantRepository(gormDB), storageRepo, nil, nil, nil, nil)
 	tool := tools.NewDataAnalysisTool(
 		&sharedKBDataAnalysisKBService{kb: kb},
 		&sharedKBDataAnalysisKnowledgeService{knowledge: knowledge}, tenantService,
