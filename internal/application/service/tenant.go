@@ -31,6 +31,7 @@ type tenantService struct {
 	modelRepo         interfaces.ModelRepository
 	sandboxConfigRepo interfaces.SandboxConfigCreator
 	agentRepo         interfaces.CustomAgentRepository
+	webSearchRepo     interfaces.WebSearchProviderRepository
 }
 
 func NewTenantService(
@@ -40,6 +41,7 @@ func NewTenantService(
 	modelRepo interfaces.ModelRepository,
 	sandboxConfigRepo interfaces.SandboxConfigCreator,
 	agentRepo interfaces.CustomAgentRepository,
+	webSearchRepo interfaces.WebSearchProviderRepository,
 ) interfaces.TenantService {
 	return &tenantService{
 		repo:              repo,
@@ -48,6 +50,7 @@ func NewTenantService(
 		modelRepo:         modelRepo,
 		sandboxConfigRepo: sandboxConfigRepo,
 		agentRepo:         agentRepo,
+		webSearchRepo:     webSearchRepo,
 	}
 }
 
@@ -98,6 +101,7 @@ func (s *tenantService) CreateTenant(ctx context.Context, tenant *types.Tenant) 
 
 	s.populateDefaultModelSettings(ctx, tenant)
 	s.populateDefaultParserEngineConfig(ctx, tenant)
+	s.populateDefaultWebSearchProvider(ctx, tenant)
 	sandboxConfigID := s.populateDefaultSandboxConfig(ctx, tenant)
 	s.populateBuiltinAgentConfigs(ctx, tenant, sandboxConfigID)
 
@@ -226,6 +230,53 @@ func (s *tenantService) populateDefaultParserEngineConfig(ctx context.Context, t
 		return
 	}
 	logger.Infof(ctx, "[tenant] populated default parser engine config for tenant %d: mineru endpoint=%s", tenant.ID, endpoint)
+}
+
+// populateDefaultWebSearchProvider seeds the deployment-wide default web
+// search provider (WEKNORA_DEFAULT_WEB_SEARCH_PROVIDER, e.g. bocha) into a
+// new workspace so web search works out of the box, mirroring how
+// populateDefaultModelSettings seeds default models. Parameters come from
+// WEKNORA_DEFAULT_WEB_SEARCH_API_KEY / _BASE_URL / _ENGINE_ID; the API key is
+// encrypted at rest by the entity serialization. Workspaces that already
+// have a provider keep theirs, and invalid or incomplete env configuration
+// skips seeding with a warning instead of failing the creation.
+func (s *tenantService) populateDefaultWebSearchProvider(ctx context.Context, tenant *types.Tenant) {
+	if s.webSearchRepo == nil || tenant == nil || tenant.ID == 0 {
+		return
+	}
+	providerType := strings.TrimSpace(os.Getenv("WEKNORA_DEFAULT_WEB_SEARCH_PROVIDER"))
+	if providerType == "" {
+		return
+	}
+	if existing, err := s.webSearchRepo.List(ctx, tenant.ID); err == nil && len(existing) > 0 {
+		return
+	}
+	params := types.WebSearchProviderParameters{
+		APIKey:   strings.TrimSpace(os.Getenv("WEKNORA_DEFAULT_WEB_SEARCH_API_KEY")),
+		BaseURL:  strings.TrimSpace(os.Getenv("WEKNORA_DEFAULT_WEB_SEARCH_BASE_URL")),
+		EngineID: strings.TrimSpace(os.Getenv("WEKNORA_DEFAULT_WEB_SEARCH_ENGINE_ID")),
+	}
+	if !isValidProviderType(types.WebSearchProviderType(providerType)) ||
+		validateProviderParameters(types.WebSearchProviderType(providerType), params) != nil {
+		logger.Warnf(ctx,
+			"[tenant] skip default web search provider for tenant %d: env %q incomplete or invalid",
+			tenant.ID, providerType)
+		return
+	}
+	entity := &types.WebSearchProviderEntity{
+		ID:          uuid.New().String(),
+		TenantID:    tenant.ID,
+		Name:        providerType,
+		Provider:    types.WebSearchProviderType(providerType),
+		Description: "Default web search provider seeded at workspace creation",
+		Parameters:  params,
+		IsDefault:   true,
+	}
+	if err := s.webSearchRepo.Create(ctx, entity); err != nil {
+		logger.Warnf(ctx, "[tenant] failed to seed default web search provider for tenant %d: %v", tenant.ID, err)
+		return
+	}
+	logger.Infof(ctx, "[tenant] seeded default web search provider for tenant %d: type=%s", tenant.ID, providerType)
 }
 
 // populateDefaultSandboxConfig creates a default Docker sandbox config for

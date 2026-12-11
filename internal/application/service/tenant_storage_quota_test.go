@@ -69,7 +69,7 @@ func TestTenantStorageQuotaPersistsAcrossCreationPaths(t *testing.T) {
 	require.NoError(t, db.AutoMigrate(&types.Tenant{}))
 	settings := quotaTestSettings(map[string]int64{"mb": 50, "gb": 2})
 	repo := repository.NewTenantRepository(db)
-	tenants := NewTenantService(repo, nil, settings, nil, nil, nil)
+	tenants := NewTenantService(repo, nil, settings, nil, nil, nil, nil)
 
 	manual, err := tenants.CreateTenant(ctx, &types.Tenant{Name: "manual"})
 	require.NoError(t, err)

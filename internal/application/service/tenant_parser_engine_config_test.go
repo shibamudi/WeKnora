@@ -19,7 +19,7 @@ func TestPopulateDefaultParserEngineConfigFromEnv(t *testing.T) {
 	t.Cleanup(func() { _ = sqlDB.Close() })
 	require.NoError(t, db.AutoMigrate(&types.Tenant{}))
 	repo := repository.NewTenantRepository(db)
-	svc := NewTenantService(repo, nil, nil, nil, nil, nil)
+	svc := NewTenantService(repo, nil, nil, nil, nil, nil, nil)
 
 	t.Run("env values are materialized into the new workspace", func(t *testing.T) {
 		t.Setenv("MINERU_ENDPOINT", "http://mineru:8000")
