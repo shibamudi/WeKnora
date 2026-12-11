@@ -564,7 +564,7 @@ export default {
   },
   tenantMember: {
     title: 'メンバー管理',
-    sectionDescription: 'ワークスペースにメンバーを招待し、ロールを管理します。メンバーの追加と削除はオーナーのみ行えます。',
+    sectionDescription: 'ワークスペースにメンバーを招待し、ロールを管理します。管理者は招待の送信・取り消し（ロール上限は管理者）と、自分が招待したメンバーの削除が可能です。それ以外のメンバーの削除とロール変更はオーナーのみです。',
     learnRbacGuide: 'RBACについて',
     listTitle: 'ワークスペースメンバー',
     loading: 'メンバーを読み込み中…',
@@ -576,7 +576,8 @@ export default {
       title: 'ロール権限',
       desc: '各ロールがこのワークスペース内でできることを示します。サーバ側で強制され、UIの表示はそのルールを反映したものにすぎません。',
       iconHint: 'ホバーするとロール権限の詳細を表示します',
-      manageMembers: 'メンバーの管理',
+      inviteMembers: 'メンバーを招待',
+      manageMembers: 'メンバーの削除とロール変更',
       manageTenantConfig: 'ワークスペース設定の編集',
       manageInfra: 'モデル / ベクトルストア / IMチャネルの設定',
       createOwnKB: '自分のナレッジベースとエージェントの作成・編集',
@@ -597,8 +598,8 @@ export default {
     add: {
       button: 'メンバーを招待',
       dialogTitle: 'メンバーを招待',
-      emailLabel: 'メールアドレス',
-      emailPlaceholder: 'invitee{\'@\'}example.com',
+      emailLabel: 'メンバーID',
+      emailPlaceholder: 'メンバーIDを入力',
       roleLabel: 'ロール'
     },
     remove: {
@@ -617,10 +618,10 @@ export default {
       success: 'ロールを更新しました'
     },
     errors: {
-      emailRequired: 'メールアドレスは必須です',
-      emailFormat: 'メールアドレスの形式が正しくありません',
+      emailRequired: 'メンバーIDを入力してください',
+      emailFormat: 'メンバーIDは4〜32桁の数字にしてください',
       roleRequired: 'ロールは必須です',
-      userNotFound: 'このメールアドレスで登録されたユーザはいません。先に登録を依頼してください。',
+      userNotFound: 'このメンバーIDはまだログインしていません。招待は相手の初回ログイン後に表示されます。',
       lastOwner: '最後のオーナーの降格・削除・退出はできません。先に他のメンバーをオーナーに昇格させてください。',
       notFound: 'メンバーシップが見つかりません。',
       invalidRole: 'ロールはowner / admin / contributor / viewerのいずれかである必要があります。',
@@ -675,8 +676,9 @@ export default {
     pendingEmpty: '保留中の招待はありません。',
     inviteSubmit: '招待を送信',
     inviteSuccess: '招待を送信しました。相手の承諾をお待ちください。',
+    inviteePendingLogin: '初回ログイン待ち',
     confirmInviteTitle: '招待を送信しますか？',
-    confirmInviteBody: '{email}に招待を送信します（ロール: {role}）。相手が承諾した時点でワークスペースのメンバーになります。',
+    confirmInviteBody: 'メンバーID {id} に招待を送信します（ロール: {role}）。相手の初回ログイン後に招待が表示され、承諾した時点でメンバーになります。',
     confirmSend: '送信',
     copyLink: '招待リンクをコピー',
     copied: 'クリップボードにコピーしました',

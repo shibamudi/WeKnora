@@ -56,8 +56,9 @@ export default {
     pendingEmpty: '暂无待接受的邀请。',
     inviteSubmit: '发送邀请',
     inviteSuccess: '邀请已发出，等待对方接受。',
+    inviteePendingLogin: '待首次登录',
     confirmInviteTitle: '确认发送邀请？',
-    confirmInviteBody: '将向 {email} 发出加入邀请（角色：{role}）。TA 在站内接受后才会成为成员。',
+    confirmInviteBody: '将向学工号 {id} 发出加入邀请（角色：{role}）。对方首次登录后会看到邀请，接受后成为成员。',
     confirmSend: '发送',
     copyLink: '复制邀请链接',
     copied: '已复制到剪贴板',
@@ -120,7 +121,7 @@ export default {
   },
   tenantMember: {
     title: '成员管理',
-    sectionDescription: '邀请伙伴加入当前空间并分配角色。只有 Owner 可以新增或移除成员。',
+    sectionDescription: '邀请伙伴加入当前空间并分配角色。管理员可发出与撤销邀请（角色上限为管理员），并可移除自己邀请的成员；其余成员移除与角色变更仅限 Owner。',
     learnRbacGuide: '了解 RBAC',
     listTitle: '空间成员',
     loading: '正在加载成员…',
@@ -170,10 +171,10 @@ export default {
       }
     },
     errors: {
-      emailRequired: '请输入邮箱',
-      emailFormat: '邮箱格式不正确',
+      emailRequired: '请输入学工号',
+      emailFormat: '学工号应为 4-32 位数字',
       roleRequired: '请选择角色',
-      userNotFound: '该邮箱尚未注册，请先邀请对方注册账号。',
+      userNotFound: '该学工号尚未登录过，发出的将是挂起邀请，对方首次登录后可见。',
       lastOwner: '无法降级、移除或退出最后一位 Owner，请先把其他成员提升为 Owner。',
       notFound: '未找到对应的成员。',
       invalidRole: '角色必须是 owner / admin / contributor / viewer 之一。',
@@ -197,8 +198,8 @@ export default {
     add: {
       button: '邀请成员',
       dialogTitle: '邀请成员',
-      emailLabel: '邮箱',
-      emailPlaceholder: 'invitee{\'@\'}example.com',
+      emailLabel: '学工号',
+      emailPlaceholder: '请输入学工号',
       roleLabel: '角色'
     },
     role: {
@@ -217,7 +218,8 @@ export default {
       title: '角色权限说明',
       desc: '每个角色在当前空间内能做的事情。服务端强制执行，UI 控件仅作展示。',
       iconHint: '悬停查看角色权限说明',
-      manageMembers: '管理成员',
+      inviteMembers: '邀请成员',
+      manageMembers: '移除成员与变更角色',
       manageTenantConfig: '修改空间配置',
       manageInfra: '配置模型 / 向量库 / IM 通道',
       createOwnKB: '创建并编辑自己的知识库和智能体',

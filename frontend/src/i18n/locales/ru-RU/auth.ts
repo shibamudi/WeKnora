@@ -56,8 +56,9 @@ export default {
     pendingEmpty: 'No pending invitations.',
     inviteSubmit: 'Send invitation',
     inviteSuccess: 'Invitation sent. Waiting for the invitee to accept.',
+    inviteePendingLogin: 'Ожидает первого входа',
     confirmInviteTitle: 'Send invitation?',
-    confirmInviteBody: 'Send an invitation to {email} (role: {role}). They will join the workspace only after accepting.',
+    confirmInviteBody: 'Send an invitation to member ID {id} (role: {role}). They will see it at their first sign-in and join after accepting.',
     confirmSend: 'Send',
     copyLink: 'Copy invite link',
     copied: 'Copied to clipboard',
@@ -120,7 +121,7 @@ export default {
   },
   tenantMember: {
     title: 'Участники',
-    sectionDescription: 'Приглашайте коллег в пространство и управляйте их ролями. Добавлять и удалять участников может только Владелец.',
+    sectionDescription: 'Приглашайте коллег в пространство и управляйте их ролями. Администраторы могут отправлять и отзывать приглашения (роли — не выше администратора) и удалять участников, которых пригласили сами; остальные удаления и смены ролей — только Владелец.',
     learnRbacGuide: 'Подробнее о RBAC',
     listTitle: 'Участники пространства',
     loading: 'Загрузка участников…',
@@ -170,10 +171,10 @@ export default {
       }
     },
     errors: {
-      emailRequired: 'Укажите email',
-      emailFormat: 'Неверный формат email',
+      emailRequired: 'Укажите ID участника',
+      emailFormat: 'ID участника — 4-32 цифры',
       roleRequired: 'Выберите роль',
-      userNotFound: 'Пользователь с таким email не зарегистрирован. Попросите его зарегистрироваться.',
+      userNotFound: 'Этот ID участника ещё не входил в систему. Приглашение появится после его первого входа.',
       lastOwner: 'Нельзя понизить, удалить или покинуть как последний Владелец. Сначала повысьте кого-то ещё до Владельца.',
       notFound: 'Участник не найден.',
       invalidRole: 'Роль должна быть owner / admin / contributor / viewer.',
@@ -197,8 +198,8 @@ export default {
     add: {
       button: 'Пригласить',
       dialogTitle: 'Пригласить участника',
-      emailLabel: 'Email',
-      emailPlaceholder: 'invitee{\'@\'}example.com',
+      emailLabel: 'ID участника',
+      emailPlaceholder: 'Введите ID участника',
       roleLabel: 'Роль'
     },
     role: {
@@ -217,7 +218,8 @@ export default {
       title: 'Права ролей',
       desc: 'Что может делать каждая роль внутри этого пространства. Контролируется сервером; элементы UI лишь отражают правила.',
       iconHint: 'Наведите курсор, чтобы открыть описание прав ролей',
-      manageMembers: 'Управление участниками',
+      inviteMembers: 'Приглашение участников',
+      manageMembers: 'Удаление участников и смена ролей',
       manageTenantConfig: 'Изменение настроек пространства',
       manageInfra: 'Настройка моделей / векторных хранилищ / IM-каналов',
       createOwnKB: 'Создание и редактирование своих БЗ и агентов',

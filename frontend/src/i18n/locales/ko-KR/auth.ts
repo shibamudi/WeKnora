@@ -56,8 +56,9 @@ export default {
     pendingEmpty: '대기 중인 초대가 없습니다.',
     inviteSubmit: '초대 보내기',
     inviteSuccess: '초대가 전송되었습니다.',
+    inviteePendingLogin: '첫 로그인 대기 중',
     confirmInviteTitle: '초대를 보내시겠습니까?',
-    confirmInviteBody: '{email}에게 초대를 보냅니다(역할: {role}). 수락 후 멤버가 됩니다.',
+    confirmInviteBody: '멤버 ID {id}에게 초대를 보냅니다(역할: {role}). 상대의 첫 로그인 후 초대가 표시되며, 수락하면 멤버가 됩니다.',
     confirmSend: '보내기',
     copyLink: '초대 링크 복사',
     copied: '클립보드에 복사됨',
@@ -120,7 +121,7 @@ export default {
   },
   tenantMember: {
     title: '멤버 관리',
-    sectionDescription: '워크스페이스에 동료를 초대하고 역할을 관리합니다. 소유자만 멤버를 추가하거나 제거할 수 있습니다.',
+    sectionDescription: '워크스페이스에 동료를 초대하고 역할을 관리합니다. 관리자는 초대 전송·취소(역할 상한은 관리자)와 자신이 초대한 멤버의 제거를 할 수 있습니다. 그 외 멤버 제거와 역할 변경은 소유자만 가능합니다.',
     learnRbacGuide: 'RBAC 알아보기',
     listTitle: '워크스페이스 멤버',
     loading: '멤버를 불러오는 중…',
@@ -170,10 +171,10 @@ export default {
       }
     },
     errors: {
-      emailRequired: '이메일을 입력하세요',
-      emailFormat: '올바른 이메일 형식이 아닙니다',
+      emailRequired: '멤버 ID를 입력하세요',
+      emailFormat: '멤버 ID는 4-32자리 숫자여야 합니다',
       roleRequired: '역할을 선택하세요',
-      userNotFound: '해당 이메일로 가입된 사용자가 없습니다. 먼저 가입을 요청하세요.',
+      userNotFound: '이 멤버 ID는 아직 로그인한 적이 없습니다. 초대는 상대의 첫 로그인 후 표시됩니다.',
       lastOwner: '마지막 소유자를 강등, 제거, 또는 떠날 수 없습니다. 다른 멤버를 먼저 소유자로 승격하세요.',
       notFound: '멤버를 찾을 수 없습니다.',
       invalidRole: '역할은 owner / admin / contributor / viewer 중 하나여야 합니다.',
@@ -197,8 +198,8 @@ export default {
     add: {
       button: '멤버 초대',
       dialogTitle: '멤버 초대',
-      emailLabel: '이메일',
-      emailPlaceholder: 'invitee{\'@\'}example.com',
+      emailLabel: '멤버 ID',
+      emailPlaceholder: '멤버 ID를 입력하세요',
       roleLabel: '역할'
     },
     role: {
@@ -217,7 +218,8 @@ export default {
       title: '역할 권한',
       desc: '각 역할이 이 워크스페이스에서 할 수 있는 작업입니다. 서버에서 적용되며 UI 컨트롤은 표시만 합니다.',
       iconHint: '역할 권한 안내를 보려면 마우스를 올리세요',
-      manageMembers: '멤버 관리',
+      inviteMembers: '멤버 초대',
+      manageMembers: '멤버 제거 및 역할 변경',
       manageTenantConfig: '워크스페이스 설정 변경',
       manageInfra: '모델 / 벡터 저장소 / IM 채널 구성',
       createOwnKB: '내 지식 베이스 및 에이전트 생성/편집',

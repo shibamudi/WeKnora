@@ -564,7 +564,7 @@ export default {
   },
   tenantMember: {
     title: 'Members',
-    sectionDescription: 'Invite teammates to the workspace and manage their roles. Only Owner can add or remove members.',
+    sectionDescription: 'Invite teammates to the workspace and manage their roles. Admins can send and revoke invitations (roles capped at admin) and remove members they invited themselves; all other removals and role changes stay Owner-only.',
     learnRbacGuide: 'Learn about RBAC',
     listTitle: 'Workspace members',
     loading: 'Loading members…',
@@ -576,7 +576,8 @@ export default {
       title: 'Role permissions',
       desc: 'What each role can do inside this workspace. Server-enforced; UI controls reflect the rules but are not the source of truth.',
       iconHint: 'Hover to view role permission details',
-      manageMembers: 'Manage members',
+      manageMembers: 'Remove members & change roles',
+      inviteMembers: 'Invite members',
       manageTenantConfig: 'Edit workspace settings',
       manageInfra: 'Configure models / vector stores / IM channels',
       createOwnKB: 'Create and edit own KBs and agents',
@@ -597,8 +598,8 @@ export default {
     add: {
       button: 'Add Member',
       dialogTitle: 'Invite Member',
-      emailLabel: 'Email',
-      emailPlaceholder: 'invitee{\'@\'}example.com',
+      emailLabel: 'Member ID',
+      emailPlaceholder: 'Enter member ID',
       roleLabel: 'Role'
     },
     remove: {
@@ -617,10 +618,10 @@ export default {
       success: 'Role updated'
     },
     errors: {
-      emailRequired: 'Email is required',
-      emailFormat: 'Invalid email address',
+      emailRequired: 'Member ID is required',
+      emailFormat: 'Member ID must be 4-32 digits',
       roleRequired: 'Role is required',
-      userNotFound: 'No registered user with this email. Ask them to sign up first.',
+      userNotFound: 'This member ID has not signed in yet. The invitation will wait for their first sign-in.',
       lastOwner: 'Cannot demote, remove, or leave as the last Owner. Promote another member to Owner first.',
       notFound: 'Membership not found.',
       invalidRole: 'Role must be one of owner / admin / contributor / viewer.',
@@ -675,8 +676,9 @@ export default {
     pendingEmpty: 'No pending invitations.',
     inviteSubmit: 'Send invitation',
     inviteSuccess: 'Invitation sent. Waiting for the invitee to accept.',
+    inviteePendingLogin: 'Awaiting first sign-in',
     confirmInviteTitle: 'Send invitation?',
-    confirmInviteBody: 'Send an invitation to {email} (role: {role}). They will join the workspace only after accepting.',
+    confirmInviteBody: 'Send an invitation to member ID {id} (role: {role}). They will see it at their first sign-in and join after accepting.',
     confirmSend: 'Send',
     copyLink: 'Copy invite link',
     copied: 'Copied to clipboard',

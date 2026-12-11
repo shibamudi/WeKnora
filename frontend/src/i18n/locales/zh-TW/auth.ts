@@ -56,8 +56,9 @@ export default {
     pendingEmpty: '暫無待接受的邀請。',
     inviteSubmit: '傳送邀請',
     inviteSuccess: '邀請已發出，等待對方接受。',
+    inviteePendingLogin: '待首次登入',
     confirmInviteTitle: '確認傳送邀請？',
-    confirmInviteBody: '將向 {email} 發出加入邀請（角色：{role}）。TA 在站內接受後才會成為成員。',
+    confirmInviteBody: '將向學工號 {id} 發出加入邀請（角色：{role}）。對方首次登入後會看到邀請，接受後成為成員。',
     confirmSend: '傳送',
     copyLink: '複製邀請連結',
     copied: '已複製到剪貼簿',
@@ -120,7 +121,7 @@ export default {
   },
   tenantMember: {
     title: '成員管理',
-    sectionDescription: '邀請夥伴加入當前空間並分配角色。只有 Owner 可以新增或移除成員。',
+    sectionDescription: '邀請夥伴加入當前空間並分配角色。管理員可發出與撤銷邀請（角色上限為管理員），並可移除自己邀請的成員；其餘成員移除與角色變更僅限 Owner。',
     learnRbacGuide: '了解 RBAC',
     listTitle: '空間成員',
     loading: '正在載入成員…',
@@ -170,10 +171,10 @@ export default {
       }
     },
     errors: {
-      emailRequired: '請輸入電子信箱',
-      emailFormat: '電子信箱格式不正確',
+      emailRequired: '請輸入學工號',
+      emailFormat: '學工號應為 4-32 位數字',
       roleRequired: '請選擇角色',
-      userNotFound: '該電子信箱尚未註冊，請先邀請對方註冊帳號。',
+      userNotFound: '該學工號尚未登入過，發出的將是掛起邀請，對方首次登入後可見。',
       lastOwner: '無法降級、移除或退出最後一位 Owner，請先把其他成員提升為 Owner。',
       notFound: '未找到對應的成員。',
       invalidRole: '角色必須是 owner / admin / contributor / viewer 之一。',
@@ -197,8 +198,8 @@ export default {
     add: {
       button: '邀請成員',
       dialogTitle: '邀請成員',
-      emailLabel: '電子信箱',
-      emailPlaceholder: 'invitee{\'@\'}example.com',
+      emailLabel: '學工號',
+      emailPlaceholder: '請輸入學工號',
       roleLabel: '角色'
     },
     role: {
@@ -217,7 +218,8 @@ export default {
       title: '角色權限說明',
       desc: '每個角色在當前空間內能做的事情。伺服器端強制執行，UI 控制項僅作展示。',
       iconHint: '懸停查看角色權限說明',
-      manageMembers: '管理成員',
+      inviteMembers: '邀請成員',
+      manageMembers: '移除成員與變更角色',
       manageTenantConfig: '修改空間設定',
       manageInfra: '設定模型 / 向量庫 / IM 通道',
       createOwnKB: '建立並編輯自己的知識庫和智慧代理',
