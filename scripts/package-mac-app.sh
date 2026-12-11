@@ -78,6 +78,7 @@ cp -R "cmd/desktop/build/bin/${APP_BUNDLE}" "dist/"
 RESOURCES_DIR="${DIST_DIR}/Contents/Resources"
 mkdir -p "${RESOURCES_DIR}/config"
 mkdir -p "${RESOURCES_DIR}/migrations/sqlite"
+mkdir -p "${RESOURCES_DIR}/migrations/local_sqlite"
 bash ./scripts/copy-licenses.sh "${RESOURCES_DIR}"
 
 if [ -f .env.lite.example ]; then
@@ -85,6 +86,10 @@ if [ -f .env.lite.example ]; then
 fi
 if [ -d migrations/sqlite ]; then
     cp -r migrations/sqlite/* "${RESOURCES_DIR}/migrations/sqlite/"
+fi
+# Fork-local sqlite chain — see package-lite.sh for why it must ship.
+if [ -d migrations/local_sqlite ]; then
+    cp -r migrations/local_sqlite/* "${RESOURCES_DIR}/migrations/local_sqlite/"
 fi
 if [ -d config ]; then
     cp -r config/* "${RESOURCES_DIR}/config/"

@@ -23,6 +23,18 @@ DB_NAME=${DB_NAME:-WeKnora}
 # Use versioned migrations directory
 MIGRATIONS_DIR="${MIGRATIONS_DIR:-migrations/versioned}"
 
+# Fork-local chain: `--local` (or LOCAL_CHAIN=1) switches every command
+# to migrations/local with its own version table schema_migrations_local.
+# The flag is parsed here; MIGRATIONS_DIR and the DB_URL table param are
+# applied AFTER the DB_URL construction block below, because the
+# x-migrations-table append needs the final URL (with its ? / & shape
+# already settled) to pick the right separator.
+LOCAL_CHAIN="${LOCAL_CHAIN:-}"
+if [ "$1" = "--local" ]; then
+    LOCAL_CHAIN=1
+    shift
+fi
+
 # Check if migrate tool is installed
 if ! command -v migrate &> /dev/null; then
     echo "Error: migrate tool is not installed"
@@ -57,6 +69,16 @@ else
         ENCODED_PASSWORD="$DB_PASSWORD"
     fi
     DB_URL="postgres://${DB_USER}:${ENCODED_PASSWORD}@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=disable"
+fi
+
+# Apply the fork-local chain overrides now that DB_URL is final.
+if [ -n "$LOCAL_CHAIN" ]; then
+    MIGRATIONS_DIR="${LOCAL_MIGRATIONS_DIR:-migrations/local}"
+    SEP="?"
+    if [[ "$DB_URL" == *"?"* ]]; then
+        SEP="&"
+    fi
+    DB_URL="${DB_URL}${SEP}x-migrations-table=schema_migrations_local"
 fi
 
 # Execute migration based on command
@@ -114,7 +136,8 @@ case "$1" in
         migrate -path ${MIGRATIONS_DIR} -database ${DB_URL} goto $2
         ;;
     *)
-        echo "Usage: $0 {up|down|create <migration_name>|version|force <version>|goto <version>}"
+        echo "Usage: $0 [--local] {up|down|create <migration_name>|version|force <version>|goto <version>}"
+        echo "  --local  operate on the fork-local chain (migrations/local, table schema_migrations_local)"
         exit 1
         ;;
 esac

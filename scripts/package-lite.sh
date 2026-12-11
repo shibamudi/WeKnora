@@ -81,6 +81,13 @@ if [ -d migrations/sqlite ]; then
     mkdir -p "${DIST_DIR}/migrations/sqlite"
     cp -r migrations/sqlite/* "${DIST_DIR}/migrations/sqlite/"
 fi
+# Fork-local sqlite chain — the deferred-invitation schema lives here;
+# the migration runner silently skips a missing directory, which would
+# leave the feature broken at DB level in the packaged build.
+if [ -d migrations/local_sqlite ]; then
+    mkdir -p "${DIST_DIR}/migrations/local_sqlite"
+    cp -r migrations/local_sqlite/* "${DIST_DIR}/migrations/local_sqlite/"
+fi
 if [ -f deploy/weknora-lite.service ]; then
     cp deploy/weknora-lite.service "${DIST_DIR}/"
 fi
