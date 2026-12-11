@@ -40,7 +40,7 @@
             <template #icon><t-icon name="history" /></template>
             {{ $t('tenantMember.audit.tabLabel') }}
           </t-button>
-          <t-popup v-if="canManage" v-model="invitePopupVisible" trigger="click" placement="bottom-end"
+          <t-popup v-if="canInvite" v-model="invitePopupVisible" trigger="click" placement="bottom-end"
             destroy-on-close overlay-class-name="wk-popover wk-popover--form member-invite-popup-overlay">
             <t-button theme="default" variant="text" size="small" class="members-list-add-btn"
               :title="$t('tenantMember.add.button')" :aria-label="$t('tenantMember.add.button')">
@@ -58,17 +58,16 @@
                 </div>
                 <t-form v-if="addDialogStep === 'form'" ref="addFormRef" :data="addForm" :rules="addFormRules"
                   :label-width="80" class="member-invite-form">
-                  <t-form-item :label="$t('tenantMember.add.emailLabel')" name="email">
-                    <t-input v-model="addForm.email" :placeholder="$t('tenantMember.add.emailPlaceholder')"
-                      clearable />
+                  <t-form-item :label="$t('tenantMember.add.emailLabel')" name="identifier">
+                    <t-input v-model="addForm.identifier" :placeholder="$t('tenantMember.add.emailPlaceholder')" clearable />
                   </t-form-item>
                   <t-form-item :label="$t('tenantMember.add.roleLabel')" name="role">
-                    <t-select v-model="addForm.role" :options="roleOptions" :popup-props="roleSelectPopupProps" />
+                    <t-select v-model="addForm.role" :options="inviteRoleOptions" :popup-props="roleSelectPopupProps" />
                   </t-form-item>
                 </t-form>
                 <div v-else class="invite-confirm-body">
                   {{ $t('tenantInvitation.confirmInviteBody', {
-                    email: addConfirmEmail,
+                    id: addConfirmIdentifier,
                     role: addConfirmRoleLabel,
                   }) }}
                 </div>
@@ -90,7 +89,7 @@
           <!-- Share-link generator. Sits next to the invite-by-email
                popup so the two flows live side-by-side: "I know who"
                (email input) vs "I don't" (one link, group chat). -->
-          <t-popup v-if="canManage" v-model="shareLinkPopupVisible" trigger="click" placement="bottom-end"
+          <t-popup v-if="canInvite" v-model="shareLinkPopupVisible" trigger="click" placement="bottom-end"
             destroy-on-close overlay-class-name="wk-popover wk-popover--form member-invite-popup-overlay">
             <t-button theme="default" variant="text" size="small" class="members-list-add-btn"
               :title="$t('tenantInvitation.shareLink.button')"
@@ -113,7 +112,7 @@
                   </p>
                   <t-form :data="shareLinkForm" :label-width="80">
                     <t-form-item :label="$t('tenantMember.add.roleLabel')" name="role">
-                      <t-select v-model="shareLinkForm.role" :options="roleOptions"
+                      <t-select v-model="shareLinkForm.role" :options="inviteRoleOptions"
                         :popup-props="roleSelectPopupProps" />
                     </t-form-item>
                   </t-form>
@@ -174,7 +173,7 @@
             </span>
           </template>
         </t-tab-panel>
-        <t-tab-panel v-if="canManage" value="invitations">
+        <t-tab-panel v-if="canInvite" value="invitations">
           <template #label>
             <span class="members-tab-label"><t-icon name="mail" size="16px" />
               {{ $t('tenantInvitation.pendingSectionTitle') }}<span class="members-list-count-badge">{{ invitationsTotal }}</span>
@@ -189,7 +188,7 @@
     </div>
 
     <div class="members-tab-layout">
-      <div v-if="canManage" v-show="activeListTab === 'invitations'" class="pending-invitations-section">
+      <div v-if="canInvite" v-show="activeListTab === 'invitations'" class="pending-invitations-section">
         <div class="pending-invitations-header">
           <span class="pending-invitations-desc">
             {{ $t('tenantInvitation.pendingSectionDesc', { days: INVITATION_TTL_DAYS }) }}
@@ -226,7 +225,12 @@
                     </span>
                   </template>
                   <template v-else>
-                    <span class="member-name">{{ inviteePrimary(row) }}</span>
+                    <span class="member-name">
+                      {{ inviteePrimary(row) }}
+                      <t-tag v-if="isDeferredPending(row)" size="small" theme="warning" class="deferred-invitee-tag">
+                        {{ $t('tenantInvitation.inviteePendingLogin') }}
+                      </t-tag>
+                    </span>
                     <span v-if="row.invitee_email && row.invitee_name" class="member-email">{{ row.invitee_email
                       }}</span>
                   </template>
@@ -268,7 +272,7 @@
                   :content="row.is_share_link
                     ? $t('tenantInvitation.shareLink.revokeConfirm')
                     : $t('tenantInvitation.revoke.confirmBody', {
-                        email: row.invitee_email || row.invitee_user_id,
+                        email: row.invitee_email || row.invitee_user_id || row.invitee_trusted_id,
                       })"
                   :confirm-btn="{ content: $t('tenantInvitation.revoke.confirm'), theme: 'danger' }"
                   :cancel-btn="$t('common.cancel')" placement="left" @confirm="doRevokeInvitation(row)">
@@ -347,7 +351,7 @@
               <template #joined_at="{ row }">{{ formatDate(row.joined_at) }}</template>
               <template #actions="{ row }">
                 <t-popconfirm
-                  v-if="canManage && row.user_id !== currentUserId"
+                  v-if="canRemoveMember(row)"
                   :content="$t('tenantMember.remove.confirmBody', { name: row.username || row.email })"
                   :confirm-btn="{ content: $t('tenantMember.remove.confirm'), theme: 'danger' }"
                   :cancel-btn="{ content: $t('common.cancel') }"
@@ -637,8 +641,8 @@ let auditScrollObserver: IntersectionObserver | null = null
 // inviting a fresh member with viewer is too restrictive for the
 // expected "let them collaborate on KBs" use case, and admin/owner
 // should be a deliberate promote step after the user accepts.
-const addForm = reactive<{ email: string; role: TenantRole }>({
-  email: '',
+const addForm = reactive<{ identifier: string; role: TenantRole }>({
+  identifier: '',
   role: 'contributor',
 })
 
@@ -653,10 +657,34 @@ const currentRole = computed<TenantRole | ''>(() => (authStore.currentTenantRole
 const canManage = computed(
   () => currentRole.value === 'owner' || authStore.canAccessAllTenants === true,
 )
+// Local fork: invitation create/revoke is Admin+ on the server, while
+// direct member mutations (role change / removal) stay Owner+. Split the
+// UI gates so admins get the invite surfaces without dead 403 controls.
+const canInvite = computed(
+  () =>
+    currentRole.value === 'owner' ||
+    currentRole.value === 'admin' ||
+    authStore.canAccessAllTenants === true,
+)
+
+// Removal gate: Owners (and superusers) remove anyone; an Admin may
+// remove only members they invited themselves — and never an Owner,
+// even one they invited who was promoted afterwards. The server
+// enforces the same boundary.
+function canRemoveMember(row: TenantMember): boolean {
+  if (row.user_id === currentUserId.value) return false
+  if (canManage.value) return true
+  return (
+    canInvite.value &&
+    row.role !== 'owner' &&
+    !!row.invited_by &&
+    row.invited_by === currentUserId.value
+  )
+}
 // Admin+ (and cross-tenant superusers) can view the audit log. Mirrors
 // the server's g.Admin() guard on /tenants/:id/audit-log so we don't
 // render a tab that would just 403.
-watch(canManage, (allowed) => {
+watch(canInvite, (allowed) => {
   if (!allowed) activeListTab.value = 'members'
 })
 
@@ -673,6 +701,17 @@ const currentUserId = computed(() => authStore.user?.id ?? '')
 // don't expose a tenant picker here.
 const activeTenantId = computed(() => Number(authStore.currentTenantId ?? 0))
 
+// Role options for the two invite forms (email invite + share link).
+// Owner is deliberately absent: ownership is only ever granted by
+// promoting an existing member, never by invitation.
+const inviteRoleOptions = computed(() => [
+  { label: t('tenantMember.role.admin'), value: 'admin' },
+  { label: t('tenantMember.role.contributor'), value: 'contributor' },
+  { label: t('tenantMember.role.viewer'), value: 'viewer' },
+])
+
+// Role options for the member role-change select. Only Owners see that
+// control (canManage), and promotion to Owner is exactly its purpose.
 const roleOptions = computed(() => [
   { label: t('tenantMember.role.owner'), value: 'owner' },
   { label: t('tenantMember.role.admin'), value: 'admin' },
@@ -688,13 +727,14 @@ const roleSelectPopupProps = {
 
 // Static role-permissions matrix. The keys reference i18n strings under
 // `tenantMember.permissions.*` so each locale can rephrase per culture.
-// Keep this aligned with the design-doc §4.3 matrix and the actual
-// PR 2 enforcement; if a permission moves between roles, update both
-// sides in the same PR.
+// Keep this aligned with the actual server enforcement: local fork
+// splits stock manageMembers — inviting is Admin+ while member
+// removal/role-change stays Owner+ (see routes_auth_tenant.go).
 type RolePerm = { key: string; has: boolean }
 const roleMatrixOrder: TenantRole[] = ['owner', 'admin', 'contributor', 'viewer']
 const roleMatrix: Record<TenantRole, RolePerm[]> = {
   owner: [
+    { key: 'inviteMembers', has: true },
     { key: 'manageMembers', has: true },
     { key: 'manageTenantConfig', has: true },
     { key: 'manageInfra', has: true },
@@ -702,6 +742,7 @@ const roleMatrix: Record<TenantRole, RolePerm[]> = {
     { key: 'readAll', has: true },
   ],
   admin: [
+    { key: 'inviteMembers', has: true },
     { key: 'manageMembers', has: false },
     { key: 'manageTenantConfig', has: false },
     { key: 'manageInfra', has: true },
@@ -709,6 +750,7 @@ const roleMatrix: Record<TenantRole, RolePerm[]> = {
     { key: 'readAll', has: true },
   ],
   contributor: [
+    { key: 'inviteMembers', has: false },
     { key: 'manageMembers', has: false },
     { key: 'manageTenantConfig', has: false },
     { key: 'manageInfra', has: false },
@@ -716,6 +758,7 @@ const roleMatrix: Record<TenantRole, RolePerm[]> = {
     { key: 'readAll', has: true },
   ],
   viewer: [
+    { key: 'inviteMembers', has: false },
     { key: 'manageMembers', has: false },
     { key: 'manageTenantConfig', has: false },
     { key: 'manageInfra', has: false },
@@ -755,10 +798,20 @@ function memberSecondary(row: { username?: string; email?: string }) {
   return ''
 }
 
+// The invite form accepts a campus member ID (trusted identity). Member
+// IDs defer to a pending invitation when the person has never signed in;
+// the server decides, the form just validates shape.
+const MEMBER_ID_PATTERN = /^\d{4,32}$/
+
+function inviteeIdentifierValid(value: unknown): boolean {
+  const v = typeof value === 'string' ? value.trim() : ''
+  return MEMBER_ID_PATTERN.test(v)
+}
+
 const addFormRules = {
-  email: [
+  identifier: [
     { required: true, message: t('tenantMember.errors.emailRequired'), trigger: 'blur' },
-    { email: true, message: t('tenantMember.errors.emailFormat'), trigger: 'blur' },
+    { validator: inviteeIdentifierValid, message: t('tenantMember.errors.emailFormat'), trigger: 'blur' },
   ],
   role: [{ required: true, message: t('tenantMember.errors.roleRequired'), trigger: 'change' }],
 }
@@ -926,7 +979,7 @@ const invitationColumns = computed(() => [
   { colKey: 'inviter', title: t('tenantInvitation.columns.inviter'), ellipsis: true, minWidth: 140 },
   { colKey: 'expires_at', title: t('tenantInvitation.columns.expiresAt'), width: 160 },
   { colKey: 'status', title: t('tenantInvitation.columns.status'), width: 100 },
-  ...(canManage.value
+  ...(canInvite.value
     ? [{ colKey: 'actions', title: t('tenantInvitation.columns.operations'), width: 120, align: 'left' as const }]
     : []),
 ])
@@ -948,7 +1001,21 @@ function invitationStatusTheme(s: TenantInvitation['status']): 'primary' | 'succ
 }
 
 function inviteePrimary(row: TenantInvitation): string {
-  return row.invitee_name?.trim() || row.invitee_email?.trim() || row.invitee_user_id
+  return (
+    row.invitee_name?.trim() ||
+    row.invitee_email?.trim() ||
+    row.invitee_user_id ||
+    row.invitee_trusted_id ||
+    ''
+  )
+}
+
+// A deferred invitation waiting for its invitee's first sign-in:
+// addressed by trusted identity, not yet claimed by a user row.
+function isDeferredPending(row: TenantInvitation): boolean {
+  return (
+    !!row.invitee_trusted_id && !row.invitee_user_id && row.status === 'pending'
+  )
 }
 
 function inviterPrimary(row: TenantInvitation): string {
@@ -957,13 +1024,12 @@ function inviterPrimary(row: TenantInvitation): string {
 
 // loadInvitations is called from the same trigger as loadMembers so
 // the Members tab can render the pending section without an extra
-// round-trip latency budget. canManage gates the fetch — viewers /
-// contributors / admins-without-management see no pending section at
-// all (the route returns 200 but listing pending invites to those
-// roles would be UX noise; the route layer is Viewer+ for the read
-// itself).
+// round-trip latency budget. canInvite gates the fetch — viewers /
+// contributors see no pending section at all (the route returns 200
+// but listing pending invites to those roles would be UX noise; the
+// route layer is Viewer+ for the read itself).
 async function loadInvitations() {
-  if (!activeTenantId.value || !canManage.value) {
+  if (!activeTenantId.value || !canInvite.value) {
     invitations.value = []
     invitationsTotal.value = 0
     return
@@ -1304,7 +1370,7 @@ onUnmounted(() => detachAuditInfiniteScroll())
 
 watch(invitePopupVisible, (open) => {
   if (!open) return
-  addForm.email = ''
+  addForm.identifier = ''
   addForm.role = 'contributor'
   addDialogStep.value = 'form'
 })
@@ -1353,7 +1419,7 @@ async function submitShareLink() {
 // Live display strings for the in-place confirm step. Recomputed
 // every time the user goes Back, tweaks the form, and re-advances —
 // the summary always mirrors the current form state.
-const addConfirmEmail = computed(() => addForm.email.trim())
+const addConfirmIdentifier = computed(() => addForm.identifier.trim())
 const addConfirmRoleLabel = computed(() => t('tenantMember.role.' + addForm.role))
 
 // submitAdd is wired to the popup footer primary CTA. On step='form' it
@@ -1365,13 +1431,13 @@ async function submitAdd() {
     const valid = await addFormRef.value?.validate?.()
     if (valid !== true) return
     if (authStore.autoAcceptInvitation) {
-      await sendInvitation(addForm.email.trim(), addForm.role)
+      await sendInvitation(addForm.identifier.trim(), addForm.role)
       return
     }
     addDialogStep.value = 'confirm'
     return
   }
-  await sendInvitation(addForm.email.trim(), addForm.role)
+  await sendInvitation(addForm.identifier.trim(), addForm.role)
 }
 
 // goBackToForm un-advances from confirm to form inside the popup.
@@ -1387,11 +1453,14 @@ const dialogConfirmLabel = computed(() =>
     : t('tenantInvitation.inviteSubmit'),
 )
 
-// sendInvitation actually fires the create-invitation API call.
-async function sendInvitation(email: string, role: TenantRole) {
+// sendInvitation actually fires the create-invitation API call. The
+// identifier is always a member ID (trusted identity) — the server
+// turns it into a deferred invitation for invitees who have not
+// signed in yet.
+async function sendInvitation(identifier: string, role: TenantRole) {
   adding.value = true
   try {
-    const resp = await createInvitation(activeTenantId.value, { email, role })
+    const resp = await createInvitation(activeTenantId.value, { user_id: identifier, role })
     if (resp.success) {
       // auto-accept returns a member (user_id) instead of an invitation (id)
       const autoJoined = !!resp.data && 'user_id' in resp.data
@@ -2083,6 +2152,13 @@ watch(
   gap: 4px;
   color: var(--td-brand-color);
   font-weight: 500;
+}
+
+/* Tag on deferred rows invited by member ID: the invitee has no
+ * account yet, so the row waits for their first sign-in. */
+.deferred-invitee-tag {
+  margin-left: 4px;
+  vertical-align: middle;
 }
 
 .pending-invitations-section {

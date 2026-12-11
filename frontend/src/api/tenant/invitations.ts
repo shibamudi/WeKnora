@@ -22,6 +22,11 @@ export interface TenantInvitation {
   invitee_user_id: string
   invitee_email?: string
   invitee_name?: string
+  // invitee_trusted_id is set on deferred rows invited by trusted
+  // identity (campus member ID) before the invitee's first login.
+  // Empty once the row is claimed (invitee_user_id filled), and always
+  // empty for direct / share-link rows.
+  invitee_trusted_id?: string
   invited_by?: string | null
   inviter_email?: string
   inviter_name?: string
@@ -71,7 +76,11 @@ function buildTenantInvitationsQuery(options: ListTenantInvitationsParams): stri
 }
 
 export interface CreateInvitationRequest {
-  email: string
+  // The invitee's trusted identity (campus member ID); a person who has
+  // never signed in gets a deferred invitation. Email addressing was
+  // removed in this fork — trusted-header auth makes every email a
+  // synthetic alias of the member ID.
+  user_id: string
   role: TenantRole
   message?: string
 }
