@@ -9055,6 +9055,12 @@ definitions:
         type: string
       invitee_name:
         type: string
+      invitee_trusted_id:
+        description: |-
+          InviteeTrustedID is set on deferred rows invited by trusted
+          identity before first login; empty once the row is claimed (and
+          always empty for direct / share-link rows).
+        type: string
       invitee_user_id:
         type: string
       inviter_email:
@@ -14082,15 +14088,16 @@ definitions:
     type: object
   internal_handler.createInvitationRequest:
     properties:
-      email:
-        type: string
       message:
         type: string
       role:
         $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.TenantRole'
+      user_id:
+        maxLength: 64
+        type: string
     required:
-    - email
     - role
+    - user_id
     type: object
   internal_handler.createInviteLinkRequest:
     properties:
@@ -16384,6 +16391,23 @@ paths:
       security:
       - Bearer: []
       summary: 切换激活空间
+      tags:
+      - 认证
+  /auth/trusted-session:
+    get:
+      description: |-
+        当可信头部认证启用时,签发 JWT 供前端使用。用户已由中间件通过
+        Traefik 注入的 X-User-Id 头部认证,此端点只负责签发 token。
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.LoginResponse'
+        "403":
+          description: 可信头部认证未启用
+      summary: 可信头部会话登录
       tags:
       - 认证
   /auth/validate:
@@ -29942,8 +29966,8 @@ paths:
     post:
       consumes:
       - application/json
-      description: Owner 通过邮箱邀请已注册用户加入空间。开启 tenant.auto_accept_invitation 后被邀请人立即自动加入（响应为成员结构），否则需在
-        /me/invitations 接受后成为成员。
+      description: 按学工号（可信身份）发出空间邀请。该学工号从未登录过时创建挂起邀请（不建账号，对方首次登录后看到邀请）；已登录过则走站内确认流程。开启
+        tenant.auto_accept_invitation 后已登录的被邀请人立即自动加入（响应为成员结构）。
       parameters:
       - description: 空间 ID
         in: path
@@ -29975,7 +29999,8 @@ paths:
       - 空间邀请
   /tenants/{id}/invitations/{inv_id}:
     delete:
-      description: Owner 取消一条还在 pending 的邀请；已 accepted/declined/revoked/expired 的行不可再撤销。
+      description: Admin 及以上取消一条还在 pending 的邀请；已 accepted/declined/revoked/expired
+        的行不可再撤销。
       parameters:
       - description: 空间 ID
         in: path

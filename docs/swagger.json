@@ -2351,6 +2351,29 @@
                 ]
             }
         },
+        "/auth/trusted-session": {
+            "get": {
+                "description": "当可信头部认证启用时,签发 JWT 供前端使用。用户已由中间件通过\nTraefik 注入的 X-User-Id 头部认证,此端点只负责签发 token。",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "认证"
+                ],
+                "summary": "可信头部会话登录",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.LoginResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "可信头部认证未启用"
+                    }
+                }
+            }
+        },
         "/auth/validate": {
             "get": {
                 "description": "验证访问令牌是否有效",
@@ -23763,7 +23786,7 @@
                 ]
             },
             "post": {
-                "description": "Owner 通过邮箱邀请已注册用户加入空间。开启 tenant.auto_accept_invitation 后被邀请人立即自动加入（响应为成员结构），否则需在 /me/invitations 接受后成为成员。",
+                "description": "按学工号（可信身份）发出空间邀请。该学工号从未登录过时创建挂起邀请（不建账号，对方首次登录后看到邀请）；已登录过则走站内确认流程。开启 tenant.auto_accept_invitation 后已登录的被邀请人立即自动加入（响应为成员结构）。",
                 "consumes": [
                     "application/json"
                 ],
@@ -23821,7 +23844,7 @@
         },
         "/tenants/{id}/invitations/{inv_id}": {
             "delete": {
-                "description": "Owner 取消一条还在 pending 的邀请；已 accepted/declined/revoked/expired 的行不可再撤销。",
+                "description": "Admin 及以上取消一条还在 pending 的邀请；已 accepted/declined/revoked/expired 的行不可再撤销。",
                 "produces": [
                     "application/json"
                 ],
@@ -37035,6 +37058,10 @@
                 "invitee_name": {
                     "type": "string"
                 },
+                "invitee_trusted_id": {
+                    "description": "InviteeTrustedID is set on deferred rows invited by trusted\nidentity before first login; empty once the row is claimed (and\nalways empty for direct / share-link rows).",
+                    "type": "string"
+                },
                 "invitee_user_id": {
                     "type": "string"
                 },
@@ -43749,18 +43776,19 @@
         "internal_handler.createInvitationRequest": {
             "type": "object",
             "required": [
-                "email",
-                "role"
+                "role",
+                "user_id"
             ],
             "properties": {
-                "email": {
-                    "type": "string"
-                },
                 "message": {
                     "type": "string"
                 },
                 "role": {
                     "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.TenantRole"
+                },
+                "user_id": {
+                    "type": "string",
+                    "maxLength": 64
                 }
             }
         },
