@@ -26,10 +26,19 @@ type fakeInvitationRepo struct {
 func newFakeInvitationRepo() *fakeInvitationRepo { return &fakeInvitationRepo{} }
 
 func (r *fakeInvitationRepo) Create(ctx context.Context, inv *types.TenantInvitation) error {
+	// Mirrors the production pre-checks: direct rows dedupe on the
+	// (tenant, invitee_user_id) pair, deferred rows on (tenant,
+	// invitee_trusted_id); share-link rows (no invitee, no trusted id)
+	// may coexist.
 	for _, e := range r.rows {
-		if e.TenantID == inv.TenantID &&
-			e.InviteeUserID == inv.InviteeUserID &&
-			e.Status == types.TenantInvitationStatusPending {
+		if e.TenantID != inv.TenantID || e.Status != types.TenantInvitationStatusPending {
+			continue
+		}
+		if inv.InviteeUserID != "" && e.InviteeUserID == inv.InviteeUserID {
+			return apprepo.ErrPendingInvitationExists
+		}
+		if inv.InviteeUserID == "" && inv.InviteeTrustedID != "" &&
+			e.InviteeTrustedID == inv.InviteeTrustedID {
 			return apprepo.ErrPendingInvitationExists
 		}
 	}
@@ -64,6 +73,33 @@ func (r *fakeInvitationRepo) GetPendingByPair(
 		}
 	}
 	return nil, nil
+}
+
+func (r *fakeInvitationRepo) AdoptPendingByTrustedID(
+	ctx context.Context, trustedID, userID string, now time.Time,
+) (int64, error) {
+	claimed := int64(0)
+	for _, e := range r.rows {
+		if e.InviteeTrustedID != trustedID || e.InviteeUserID != "" ||
+			e.Status != types.TenantInvitationStatusPending || !e.ExpiresAt.After(now) {
+			continue
+		}
+		collide := false
+		for _, o := range r.rows {
+			if o != e && o.TenantID == e.TenantID && o.InviteeUserID == userID &&
+				o.Status == types.TenantInvitationStatusPending {
+				collide = true
+				break
+			}
+		}
+		if collide {
+			continue
+		}
+		e.InviteeUserID = userID
+		e.UpdatedAt = now
+		claimed++
+	}
+	return claimed, nil
 }
 
 func (r *fakeInvitationRepo) GetActiveByToken(
@@ -672,5 +708,137 @@ func TestInvitationService_MarkPendingAcceptedIfExists_FlipsPendingRow(t *testin
 	}
 	if got.Status != types.TenantInvitationStatusAccepted {
 		t.Fatalf("want accepted, got %s", got.Status)
+	}
+}
+
+func TestInvitationService_CreateDeferred_HappyPath(t *testing.T) {
+	svc, _, _ := newInvitationSvc()
+	ctx := context.Background()
+
+	inv, err := svc.CreateDeferred(ctx, 7, "202184000428", types.TenantRoleContributor, nil, "welcome")
+	if err != nil {
+		t.Fatalf("CreateDeferred: %v", err)
+	}
+	if inv.InviteeUserID != "" {
+		t.Fatalf("deferred row must not reference a user yet, got %q", inv.InviteeUserID)
+	}
+	if inv.InviteeTrustedID != "202184000428" {
+		t.Fatalf("want trusted id on row, got %q", inv.InviteeTrustedID)
+	}
+	if inv.Status != types.TenantInvitationStatusPending {
+		t.Fatalf("want pending, got %s", inv.Status)
+	}
+	if inv.Role != types.TenantRoleContributor {
+		t.Fatalf("want contributor, got %s", inv.Role)
+	}
+}
+
+func TestInvitationService_CreateDeferred_DedupsPending(t *testing.T) {
+	svc, _, _ := newInvitationSvc()
+	ctx := context.Background()
+
+	if _, err := svc.CreateDeferred(ctx, 1, "202184000428", types.TenantRoleViewer, nil, ""); err != nil {
+		t.Fatalf("first CreateDeferred: %v", err)
+	}
+	_, err := svc.CreateDeferred(ctx, 1, "202184000428", types.TenantRoleViewer, nil, "")
+	if !errors.Is(err, ErrPendingInvitationExists) {
+		t.Fatalf("want ErrPendingInvitationExists, got %v", err)
+	}
+	// Same trusted id in another tenant coexists.
+	if _, err := svc.CreateDeferred(ctx, 2, "202184000428", types.TenantRoleViewer, nil, ""); err != nil {
+		t.Fatalf("CreateDeferred for another tenant: %v", err)
+	}
+}
+
+func TestInvitationService_CreateDeferred_RejectsInvalidRole(t *testing.T) {
+	svc, _, _ := newInvitationSvc()
+	_, err := svc.CreateDeferred(context.Background(), 1, "202184000428", "nope", nil, "")
+	if !errors.Is(err, ErrInvalidTenantRole) {
+		t.Fatalf("want ErrInvalidTenantRole, got %v", err)
+	}
+}
+
+func TestInvitationService_AdoptPendingDeferred_ClaimsRows(t *testing.T) {
+	svc, invRepo, _ := newInvitationSvc()
+	ctx := context.Background()
+
+	if _, err := svc.CreateDeferred(ctx, 1, "202184000428", types.TenantRoleContributor, nil, ""); err != nil {
+		t.Fatalf("CreateDeferred tenant 1: %v", err)
+	}
+	if _, err := svc.CreateDeferred(ctx, 2, "202184000428", types.TenantRoleViewer, nil, ""); err != nil {
+		t.Fatalf("CreateDeferred tenant 2: %v", err)
+	}
+
+	if err := svc.AdoptPendingDeferred(ctx, "202184000428", "u-new"); err != nil {
+		t.Fatalf("AdoptPendingDeferred: %v", err)
+	}
+	for _, tenantID := range []uint64{1, 2} {
+		rows, err := invRepo.ListByTenant(ctx, tenantID, false)
+		if err != nil {
+			t.Fatalf("ListByTenant: %v", err)
+		}
+		if len(rows) != 1 || rows[0].InviteeUserID != "u-new" {
+			t.Fatalf("tenant %d: deferred row not claimed for u-new: %+v", tenantID, rows)
+		}
+	}
+
+	// Idempotent: a second adoption finds nothing unclaimed.
+	if err := svc.AdoptPendingDeferred(ctx, "202184000428", "u-new"); err != nil {
+		t.Fatalf("second AdoptPendingDeferred: %v", err)
+	}
+}
+
+func TestInvitationService_AdoptPendingDeferred_SkipsExpired(t *testing.T) {
+	svc, invRepo, _ := newInvitationSvc()
+	ctx := context.Background()
+
+	inv, err := svc.CreateDeferred(ctx, 1, "202184000428", types.TenantRoleViewer, nil, "")
+	if err != nil {
+		t.Fatalf("CreateDeferred: %v", err)
+	}
+	// Age the stored row past its TTL (CreateDeferred returns a copy;
+	// the fake stores its own).
+	for _, e := range invRepo.rows {
+		if e.ID == inv.ID {
+			e.ExpiresAt = time.Now().Add(-time.Hour)
+		}
+	}
+
+	if err := svc.AdoptPendingDeferred(ctx, "202184000428", "u-new"); err != nil {
+		t.Fatalf("AdoptPendingDeferred: %v", err)
+	}
+	got, err := invRepo.GetByID(ctx, inv.ID)
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if got.InviteeUserID != "" {
+		t.Fatalf("expired deferred row must stay unclaimed, got user %q", got.InviteeUserID)
+	}
+}
+
+func TestInvitationService_AdoptPendingDeferred_SkipsColliding(t *testing.T) {
+	svc, invRepo, _ := newInvitationSvc()
+	ctx := context.Background()
+
+	// A pending direct invitation already addresses u-new in tenant 1;
+	// claiming the deferred row for the same (tenant, user) would
+	// collide with the stock pending-uniqueness index.
+	if _, err := svc.Create(ctx, 1, "u-new", types.TenantRoleViewer, nil, ""); err != nil {
+		t.Fatalf("Create direct: %v", err)
+	}
+	inv, err := svc.CreateDeferred(ctx, 1, "202184000428", types.TenantRoleViewer, nil, "")
+	if err != nil {
+		t.Fatalf("CreateDeferred: %v", err)
+	}
+
+	if err := svc.AdoptPendingDeferred(ctx, "202184000428", "u-new"); err != nil {
+		t.Fatalf("AdoptPendingDeferred: %v", err)
+	}
+	got, err := invRepo.GetByID(ctx, inv.ID)
+	if err != nil {
+		t.Fatalf("GetByID: %v", err)
+	}
+	if got.InviteeUserID != "" {
+		t.Fatalf("colliding deferred row must stay unclaimed, got user %q", got.InviteeUserID)
 	}
 }

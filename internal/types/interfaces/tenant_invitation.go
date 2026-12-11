@@ -26,6 +26,15 @@ type TenantInvitationRepository interface {
 	// they hit the unique index.
 	GetPendingByPair(ctx context.Context, tenantID uint64, inviteeUserID string) (*types.TenantInvitation, error)
 
+	// AdoptPendingByTrustedID claims pending deferred rows addressed
+	// to trustedID by filling invitee_user_id with userID. Rows past
+	// their expires_at, and rows whose (tenant, userID) already has
+	// another pending invitation, are skipped so the stock
+	// (tenant_id, invitee_user_id) unique index can never be violated.
+	// Idempotent: rows already carrying a user id never match. Returns
+	// the number of rows claimed.
+	AdoptPendingByTrustedID(ctx context.Context, trustedID, userID string, now time.Time) (int64, error)
+
 	// GetActiveByToken looks up the share-link row matching the
 	// supplied plaintext token. Returns (nil, nil) if no row matches
 	// or the row is no longer pending. "Active" rather than "pending

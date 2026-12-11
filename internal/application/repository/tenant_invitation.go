@@ -43,6 +43,11 @@ func NewTenantInvitationRepository(db *gorm.DB) interfaces.TenantInvitationRepos
 // partial unique index on (tenant_id, invitee_user_id) deliberately
 // excludes empty values so multiple share links can coexist on a
 // tenant; pre-checking would falsely reject every additional one.
+//
+// Deferred rows (invitee_user_id == "" with invitee_trusted_id set)
+// pre-check on the (tenant_id, invitee_trusted_id) pair instead — the
+// idx_tenant_invitations_unique_pending_trusted partial index backs
+// that path (fork-local migration local/000001).
 func (r *tenantInvitationRepository) Create(
 	ctx context.Context,
 	inv *types.TenantInvitation,
@@ -66,8 +71,48 @@ func (r *tenantInvitationRepository) Create(
 				return ErrPendingInvitationExists
 			}
 		}
+		if inv.InviteeUserID == "" && inv.InviteeTrustedID != "" {
+			var probe types.TenantInvitation
+			err := tx.
+				Where("tenant_id = ? AND invitee_trusted_id = ? AND status = ?",
+					inv.TenantID, inv.InviteeTrustedID, types.TenantInvitationStatusPending).
+				First(&probe).Error
+			switch {
+			case errors.Is(err, gorm.ErrRecordNotFound):
+				// fallthrough — clean to insert.
+			case err != nil:
+				return err
+			default:
+				return ErrPendingInvitationExists
+			}
+		}
 		return tx.Create(inv).Error
 	})
+}
+
+// AdoptPendingByTrustedID claims pending deferred rows addressed to
+// trustedID by filling invitee_user_id. The UPDATE is guarded so the
+// stock (tenant_id, invitee_user_id) pending unique index can never be
+// violated: rows past their expires_at and rows whose (tenant, userID)
+// already has another pending invitation are skipped. Skipped rows stay
+// deferred and simply expire — the realistic collision (deferred row +
+// pending direct row for the same person) requires a username rename
+// between issue and login, which the expiry sweep then cleans up.
+func (r *tenantInvitationRepository) AdoptPendingByTrustedID(
+	ctx context.Context,
+	trustedID, userID string,
+	now time.Time,
+) (int64, error) {
+	res := r.db.WithContext(ctx).Model(&types.TenantInvitation{}).
+		Where("invitee_trusted_id = ? AND invitee_user_id = '' AND status = ? AND expires_at >= ?",
+			trustedID, types.TenantInvitationStatusPending, now).
+		Where("NOT EXISTS (SELECT 1 FROM tenant_invitations other WHERE other.tenant_id = tenant_invitations.tenant_id AND other.invitee_user_id = ? AND other.status = ? AND other.deleted_at IS NULL AND other.id <> tenant_invitations.id)",
+			userID, types.TenantInvitationStatusPending).
+		Updates(map[string]interface{}{
+			"invitee_user_id": userID,
+			"updated_at":      now,
+		})
+	return res.RowsAffected, res.Error
 }
 
 // GetByID returns the invitation row (regardless of status) or

@@ -27,6 +27,30 @@ type TenantInvitationService interface {
 		message string,
 	) (*types.TenantInvitation, error)
 
+	// CreateDeferred issues a pending invitation addressed to a
+	// trusted-header identity (e.g. campus student/staff ID) that has
+	// not logged in yet. No user row is provisioned — the row keeps
+	// invitee_user_id empty and is claimed by the invitee's first
+	// trusted-session login (AdoptPendingDeferred), after which the
+	// stock inbox flow applies. Returns the sentinel
+	// ErrPendingInvitationExists when a pending deferred invitation
+	// for (tenant, trustedID) already exists.
+	CreateDeferred(
+		ctx context.Context,
+		tenantID uint64,
+		inviteeTrustedID string,
+		role types.TenantRole,
+		invitedBy *string,
+		message string,
+	) (*types.TenantInvitation, error)
+
+	// AdoptPendingDeferred claims pending deferred invitations
+	// addressed to the trusted identity that just logged in, filling
+	// their invitee_user_id so the /me/invitations inbox takes over.
+	// Intended for the trusted-session login path; idempotent and
+	// best-effort — callers log failures without failing the login.
+	AdoptPendingDeferred(ctx context.Context, trustedID, userID string) error
+
 	// Accept transitions the pending row into accepted AND creates the
 	// active tenant_members row in the same transaction. The callerUserID
 	// MUST equal inv.InviteeUserID — the service rejects anyone else.

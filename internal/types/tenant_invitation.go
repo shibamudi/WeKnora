@@ -72,6 +72,16 @@ type TenantInvitation struct {
 	// migration 000054 was relaxed to skip empty values so multiple
 	// share-link rows can coexist per tenant.
 	InviteeUserID string `json:"invitee_user_id" gorm:"type:varchar(36);not null;default:'';index"`
+	// InviteeTrustedID addresses a deferred invitation to a
+	// trusted-header identity (campus student/staff ID) issued before
+	// the invitee's first login — the account does not exist yet, so
+	// no user row can be referenced. Empty for direct and share-link
+	// rows. The first trusted-session login claims pending rows whose
+	// invitee_trusted_id matches and fills InviteeUserID (fork-local
+	// migration local/000001); afterwards the stock inbox flow
+	// applies. The (tenant_id, invitee_trusted_id) partial unique
+	// index dedupes pending deferred rows per tenant.
+	InviteeTrustedID string `json:"invitee_trusted_id,omitempty" gorm:"column:invitee_trusted_id;type:varchar(64);not null;default:'';index"`
 	// Token holds the plaintext registration token for share-link
 	// rows. Empty for per-user invitations (those use the in-app
 	// inbox, not a URL). Stored plaintext so the management UI can
@@ -127,21 +137,25 @@ func (inv *TenantInvitation) IsExpired(at time.Time) bool {
 // intentionally NOT serialised directly so we don't leak DeletedAt /
 // UpdatedAt and lock the DB schema into the public API.
 type TenantInvitationResponse struct {
-	ID            uint64                 `json:"id"`
-	TenantID      uint64                 `json:"tenant_id"`
-	TenantName    string                 `json:"tenant_name,omitempty"`
-	InviteeUserID string                 `json:"invitee_user_id"`
-	InviteeEmail  string                 `json:"invitee_email,omitempty"`
-	InviteeName   string                 `json:"invitee_name,omitempty"`
-	InvitedBy     *string                `json:"invited_by,omitempty"`
-	InviterEmail  string                 `json:"inviter_email,omitempty"`
-	InviterName   string                 `json:"inviter_name,omitempty"`
-	Role          TenantRole             `json:"role"`
-	Status        TenantInvitationStatus `json:"status"`
-	Message       string                 `json:"message,omitempty"`
-	ExpiresAt     time.Time              `json:"expires_at"`
-	RespondedAt   *time.Time             `json:"responded_at,omitempty"`
-	CreatedAt     time.Time              `json:"created_at"`
+	ID            uint64 `json:"id"`
+	TenantID      uint64 `json:"tenant_id"`
+	TenantName    string `json:"tenant_name,omitempty"`
+	InviteeUserID string `json:"invitee_user_id"`
+	InviteeEmail  string `json:"invitee_email,omitempty"`
+	InviteeName   string `json:"invitee_name,omitempty"`
+	// InviteeTrustedID is set on deferred rows invited by trusted
+	// identity before first login; empty once the row is claimed (and
+	// always empty for direct / share-link rows).
+	InviteeTrustedID string                 `json:"invitee_trusted_id,omitempty"`
+	InvitedBy        *string                `json:"invited_by,omitempty"`
+	InviterEmail     string                 `json:"inviter_email,omitempty"`
+	InviterName      string                 `json:"inviter_name,omitempty"`
+	Role             TenantRole             `json:"role"`
+	Status           TenantInvitationStatus `json:"status"`
+	Message          string                 `json:"message,omitempty"`
+	ExpiresAt        time.Time              `json:"expires_at"`
+	RespondedAt      *time.Time             `json:"responded_at,omitempty"`
+	CreatedAt        time.Time              `json:"created_at"`
 	// InviteURL is set on share-link rows that are still pending.
 	// Composed by the handler from FrontendBaseURL + the row's plaintext
 	// token, so the management UI can render a "copy link" button per

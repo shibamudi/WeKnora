@@ -15,6 +15,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	secutils "github.com/Tencent/WeKnora/internal/utils"
 )
 
 // Sentinel errors returned by tenantInvitationService. Callers compare
@@ -194,6 +195,84 @@ func (s *tenantInvitationService) Create(
 		Details:      detailsFor(inv.ID, role),
 	})
 	return inv, nil
+}
+
+// CreateDeferred issues a pending invitation addressed to a trusted
+// identity that has not logged in yet (campus student/staff ID under
+// trusted-header auth). The invitee's account is NOT provisioned here:
+// account creation stays with the invitee's own first login, which then
+// claims the row via AdoptPendingDeferred. Duplicate-pending semantics
+// match Create — one pending deferred row per (tenant, trustedID).
+func (s *tenantInvitationService) CreateDeferred(
+	ctx context.Context,
+	tenantID uint64,
+	inviteeTrustedID string,
+	role types.TenantRole,
+	invitedBy *string,
+	message string,
+) (*types.TenantInvitation, error) {
+	if !role.IsValid() {
+		return nil, ErrInvalidTenantRole
+	}
+	if err := rejectAPIKeyOwnerAssignment(ctx, role); err != nil {
+		return nil, err
+	}
+	now := s.now()
+	inv := &types.TenantInvitation{
+		TenantID:         tenantID,
+		InviteeUserID:    "",
+		InviteeTrustedID: inviteeTrustedID,
+		InvitedBy:        invitedBy,
+		Role:             role,
+		Status:           types.TenantInvitationStatusPending,
+		Message:          message,
+		ExpiresAt:        now.Add(invitationTTL()),
+	}
+	if err := s.repo.Create(ctx, inv); err != nil {
+		if errors.Is(err, apprepo.ErrPendingInvitationExists) {
+			return nil, ErrPendingInvitationExists
+		}
+		return nil, err
+	}
+
+	details, _ := json.Marshal(map[string]any{
+		"invitation_id":      inv.ID,
+		"role":               string(role),
+		"invitee_trusted_id": inviteeTrustedID,
+	})
+	s.emitAudit(ctx, &types.AuditLog{
+		TenantID:    tenantID,
+		ActorUserID: auditActor(ctx),
+		ActorRole:   auditActorRole(ctx),
+		Action:      types.AuditActionInvitationSent,
+		TargetType:  "tenant_invitation",
+		TargetID:    strconv.FormatUint(inv.ID, 10),
+		// TargetUserID intentionally empty — the invitee has no account
+		// yet; the trusted id rides in Details instead.
+		Outcome: types.AuditOutcomeSuccess,
+		Details: types.JSON(details),
+	})
+	return inv, nil
+}
+
+// AdoptPendingDeferred claims pending deferred rows addressed to the
+// trusted identity that just logged in. Called from the
+// trusted-session login path; failures are the caller's business to
+// log, never a login failure.
+func (s *tenantInvitationService) AdoptPendingDeferred(
+	ctx context.Context,
+	trustedID, userID string,
+) error {
+	claimed, err := s.repo.AdoptPendingByTrustedID(ctx, trustedID, userID, s.now())
+	if err != nil {
+		return err
+	}
+	if claimed > 0 {
+		logger.Infof(ctx,
+			"[invitation] claimed %d deferred invitation(s) for trusted identity %s",
+			claimed, secutils.SanitizeForLog(trustedID))
+	}
+	return nil
 }
 
 // Accept transitions a pending invitation into accepted AND creates
