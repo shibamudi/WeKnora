@@ -11,16 +11,19 @@ import (
 
 	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
+	"github.com/Tencent/WeKnora/internal/config"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/middleware"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	secutils "github.com/Tencent/WeKnora/internal/utils"
 )
 
 // TenantMemberHandler exposes /tenants/:id/members CRUD. The route layer
-// enforces RBAC (Viewer for list, Owner for any mutation) — see
-// router.RegisterTenantRoutes — so we don't re-check role here.
+// enforces RBAC (Viewer for list, Admin+ for removal with the
+// remove-own-invitee gate below, Owner for adds and role changes) — see
+// router.RegisterTenantRoutes.
 //
 // Tenant scoping: the auth middleware resolves the caller's role against
 // the *active* tenant (JWT / X-Tenant-ID switch / API-key). The URL :id
@@ -35,20 +38,24 @@ import (
 type TenantMemberHandler struct {
 	memberService interfaces.TenantMemberService
 	userService   interfaces.UserService
+	configInfo    *config.Config
 }
 
 // NewTenantMemberHandler wires the dependencies. PR 1 already provides
 // both services through the dig container; we just consume them. The
 // previous *config.Config argument was removed once
 // middleware.RequirePathTenantMatch took over the cross-tenant
-// superuser carve-out.
+// superuser carve-out; the local fork re-adds it for the
+// remove-own-invitee gate (superuser exemption needs the cluster flag).
 func NewTenantMemberHandler(
 	memberService interfaces.TenantMemberService,
 	userService interfaces.UserService,
+	configInfo *config.Config,
 ) *TenantMemberHandler {
 	return &TenantMemberHandler{
 		memberService: memberService,
 		userService:   userService,
+		configInfo:    configInfo,
 	}
 }
 
@@ -380,6 +387,38 @@ func (h *TenantMemberHandler) RemoveMember(c *gin.Context) {
 	if userID == "" {
 		c.Error(apperrors.NewValidationError("user_id is required"))
 		return
+	}
+
+	// Local fork: member removal is Admin+ at the route. An Admin may
+	// only remove members they invited themselves — undoing their own
+	// action, nothing more: the membership must record this caller as
+	// inviter and must not have been promoted to Owner since. Owners,
+	// cross-tenant superusers and API-key principals (authorized solely
+	// by the API-key capability gate, not the role ladder) are
+	// unrestricted. Self-service leaving goes through the separate
+	// /leave endpoint (Viewer+), which bypasses this gate by design.
+	caller, _ := types.UserIDFromContext(ctx)
+	_, isAPIKeyPrincipal := types.TenantAPIKeyScopeFromContext(ctx)
+	if !isAPIKeyPrincipal &&
+		!types.CallerFromContext(ctx).Role.HasPermission(types.TenantRoleOwner) &&
+		!middleware.IsCrossTenantSuperuser(ctx, h.configInfo) {
+		membership, err := h.memberService.GetMembership(ctx, userID, tenantID)
+		if err != nil {
+			logger.Errorf(ctx, "RemoveMember membership lookup failed: user=%s tenant=%d err=%v",
+				userID, tenantID, err)
+			c.Error(apperrors.NewInternalServerError("failed to look up member").WithDetails(err.Error()))
+			return
+		}
+		if membership == nil {
+			c.Error(apperrors.NewNotFoundError("membership not found"))
+			return
+		}
+		if membership.Role == types.TenantRoleOwner ||
+			membership.InvitedBy == nil || *membership.InvitedBy != caller {
+			c.Error(apperrors.NewForbiddenError(
+				"admins may only remove members they invited themselves"))
+			return
+		}
 	}
 
 	if err := h.memberService.RemoveMember(ctx, userID, tenantID); err != nil {

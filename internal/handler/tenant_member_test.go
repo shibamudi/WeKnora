@@ -126,7 +126,7 @@ func (s *stubMemberUserService) GetUsersByIDs(ctx context.Context, ids []string)
 // middleware via memberTestRouter rather than threading a cfg through
 // the handler.
 func newTestMemberHandler(ms interfaces.TenantMemberService, us interfaces.UserService) *TenantMemberHandler {
-	return NewTenantMemberHandler(ms, us)
+	return NewTenantMemberHandler(ms, us, nil)
 }
 
 // memberTestRouter wires the handler with the same errorCapture middleware
@@ -170,6 +170,10 @@ type memberCtxOpts struct {
 	tenantID   uint64
 	user       *types.User
 	skipTenant bool // when true, do NOT set TenantIDContextKey at all
+	// role installs the tenant-role keys the production auth middleware
+	// always sets; tests that exercise role-sensitive handler gates
+	// (RemoveMember's remove-own-invitee check) must pass one.
+	role types.TenantRole
 }
 
 // withMemberCtx installs the auth-middleware-equivalent values on req's
@@ -180,6 +184,10 @@ func withMemberCtx(req *http.Request, opts memberCtxOpts) *http.Request {
 	ctx := req.Context()
 	if opts.callerID != "" {
 		ctx = context.WithValue(ctx, types.UserIDContextKey, opts.callerID)
+	}
+	if opts.role.IsValid() {
+		ctx = types.WithCaller(ctx, types.Caller{Role: opts.role})
+		ctx = context.WithValue(ctx, types.TenantRoleContextKey, opts.role)
 	}
 	if !opts.skipTenant {
 		tid := opts.tenantID
@@ -456,7 +464,8 @@ func TestTenantMember_RemoveMember_HappyPath(t *testing.T) {
 	}
 	h := newTestMemberHandler(ms, &stubMemberUserService{})
 
-	w := doJSON(t, memberTestRouter(h), http.MethodDelete, "/tenants/1/members/u-bob", nil, "u-owner")
+	w := doJSONWithCtx(t, memberTestRouter(h), http.MethodDelete, "/tenants/1/members/u-bob", nil,
+		memberCtxOpts{callerID: "u-owner", role: types.TenantRoleOwner})
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d", w.Code)
 	}
@@ -470,7 +479,8 @@ func TestTenantMember_RemoveMember_LastOwnerMaps409(t *testing.T) {
 	}
 	h := newTestMemberHandler(ms, &stubMemberUserService{})
 
-	w := doJSON(t, memberTestRouter(h), http.MethodDelete, "/tenants/1/members/u-only-owner", nil, "u-only-owner")
+	w := doJSONWithCtx(t, memberTestRouter(h), http.MethodDelete, "/tenants/1/members/u-only-owner", nil,
+		memberCtxOpts{callerID: "u-only-owner", role: types.TenantRoleOwner})
 	if w.Code != http.StatusConflict {
 		t.Fatalf("last-owner remove must 409, got %d", w.Code)
 	}
@@ -685,7 +695,7 @@ func TestTenantMember_SuperuserBypassRequiresFeatureFlag(t *testing.T) {
 	// Build the router with the flag explicitly off — the carve-out
 	// now lives in middleware.RequirePathTenantMatch, which the router
 	// helper mounts.
-	h := NewTenantMemberHandler(ms, &stubMemberUserService{})
+	h := NewTenantMemberHandler(ms, &stubMemberUserService{}, nil)
 	router := memberTestRouterWithCfg(h, &config.Config{
 		Tenant: &config.TenantConfig{EnableCrossTenantAccess: false},
 	})
