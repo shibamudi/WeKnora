@@ -1269,6 +1269,7 @@ func (h *TenantHandler) SearchTenants(c *gin.Context) {
 // @Description  获取空间级别的KV配置。支持 web-search-config、prompt-templates、parser-engine-config、
 // @Description  storage-engine-config、chat-history-config、retrieval-config、memory-config、
 // @Description  assistant-config、default-settings。
+// @Description  Fork：parser-engine-config 的自部署 MinerU 连接字段（endpoint/server api key）仅系统管理员可见。
 // @Tags         空间管理
 // @Accept       json
 // @Produce      json
@@ -1329,6 +1330,7 @@ func (h *TenantHandler) GetTenantKV(c *gin.Context) {
 // @Summary      更新空间KV配置
 // @Description  更新空间级别的KV配置。支持 web-search-config、parser-engine-config、storage-engine-config、
 // @Description  chat-history-config、retrieval-config、memory-config、assistant-config、default-settings。
+// @Description  Fork：parser-engine-config 的自部署 MinerU 连接字段（endpoint/server api key）仅系统管理员可改。
 // @Tags         空间管理
 // @Accept       json
 // @Produce      json
@@ -1467,7 +1469,8 @@ func (h *TenantHandler) GetTenantParserEngineConfig(c *gin.Context) {
 		c.Error(errors.NewBadRequestError("Workspace is empty"))
 		return
 	}
-	data := types.ParserEngineConfigForResponse(tenant.ParserEngineConfig, true)
+	sysAdmin := types.IsSystemAdminFromContext(ctx)
+	data := types.ParserEngineConfigForResponse(tenant.ParserEngineConfig, true, !sysAdmin)
 	if data == nil {
 		data = &types.ParserEngineConfig{}
 	}
@@ -1492,7 +1495,11 @@ func (h *TenantHandler) updateTenantParserEngineConfigInternal(c *gin.Context) {
 		c.Error(errors.NewBadRequestError("Workspace is empty"))
 		return
 	}
-	merged := types.MergeParserEngineConfigForUpdate(&cfg, tenant.ParserEngineConfig)
+	// Fork: self-hosted MinerU is a deployment asset; workspace admins keep
+	// BYO cloud keys and behavior knobs but cannot move the deployment
+	// endpoint or server key.
+	sysAdmin := types.IsSystemAdminFromContext(ctx)
+	merged := types.MergeParserEngineConfigForUpdate(&cfg, tenant.ParserEngineConfig, !sysAdmin)
 	if err := validateParserEngineOutboundURLs(merged); err != nil {
 		c.Error(errors.NewValidationError(err.Error()))
 		return
@@ -1510,7 +1517,7 @@ func (h *TenantHandler) updateTenantParserEngineConfigInternal(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    types.ParserEngineConfigForResponse(updatedTenant.ParserEngineConfig, true),
+		"data":    types.ParserEngineConfigForResponse(updatedTenant.ParserEngineConfig, true, !sysAdmin),
 		"message": "解析引擎配置已更新",
 	})
 }

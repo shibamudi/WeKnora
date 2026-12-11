@@ -232,9 +232,13 @@
             <t-input
               v-model="config.mineru_endpoint"
               :placeholder="$t('settings.parser.mineruEndpointPlaceholder')"
+              :disabled="!authStore.isSystemAdmin"
               clearable
-            />
+            >
+              <template v-if="!authStore.isSystemAdmin" #suffix-icon><t-icon name="lock-on" /></template>
+            </t-input>
             <p class="form-desc">{{ $t('settings.parser.mineruEndpointHint') }}</p>
+            <p v-if="!authStore.isSystemAdmin" class="form-desc">{{ $t('settings.parser.managedBySystemAdmin') }}</p>
           </div>
           <div class="form-item">
             <label class="form-label">API Key</label>
@@ -242,11 +246,13 @@
               v-model="config.mineru_server_api_key"
               type="password"
               :placeholder="$t('settings.parser.mineruServerApiKeyPlaceholder')"
+              :disabled="!authStore.isSystemAdmin"
               clearable
             >
               <template #prefix-icon><t-icon name="lock-on" /></template>
             </t-input>
             <p class="form-desc">{{ $t('settings.parser.mineruServerApiKeyHint') }}</p>
+            <p v-if="!authStore.isSystemAdmin" class="form-desc">{{ $t('settings.parser.managedBySystemAdmin') }}</p>
           </div>
           <div class="form-item">
             <label class="form-label">{{ $t('settings.parser.mineruTierLabel') }}</label>
@@ -269,53 +275,8 @@
           </div>
         </section>
 
-        <section v-if="currentEngine.Name === 'mineru'" class="setting-drawer__section">
-          <h4 class="setting-drawer__section-title">{{ $t('settings.parser.mineruLegacySection') }}</h4>
-          <p class="form-desc">{{ $t('settings.parser.mineruLegacySectionHint') }}</p>
-
-          <div class="form-item">
-            <label class="form-label">Backend</label>
-            <t-select v-model="config.mineru_model" :placeholder="$t('settings.parser.defaultPipeline')" clearable>
-              <t-option value="pipeline" label="pipeline" />
-              <t-option value="vlm-auto-engine" label="vlm-auto-engine" />
-              <t-option value="vlm-http-client" label="vlm-http-client" />
-              <t-option value="hybrid-auto-engine" label="hybrid-auto-engine" />
-              <t-option value="hybrid-http-client" label="hybrid-http-client" />
-            </t-select>
-          </div>
-          <div class="form-item" v-if="config.mineru_model?.startsWith('hybrid-')">
-            <label class="form-label">{{ $t('settings.parser.mineruEffortLabel') }}</label>
-            <t-select v-model="config.mineru_effort" :placeholder="$t('settings.parser.mineruEffortDefault')" clearable>
-              <t-option value="medium" label="medium" />
-              <t-option value="high" label="high" />
-            </t-select>
-            <p class="form-desc">{{ $t('settings.parser.mineruEffortHint') }}</p>
-          </div>
-          <div class="form-item">
-            <label class="form-label">vLLM {{ $t('settings.parser.serverUrl') }}</label>
-            <t-input
-              v-model="config.mineru_vlm_server_url"
-              :placeholder="$t('settings.parser.vlmServerUrlPlaceholder')"
-              clearable
-            />
-            <p class="form-desc">{{ $t('settings.parser.vlmServerUrlHint') }}</p>
-          </div>
-          <div class="form-item">
-            <label class="form-label">{{ $t('settings.parser.featuresLabel', '识别选项') }}</label>
-            <div class="form-toggles">
-              <t-checkbox v-model="config.mineru_enable_formula">{{ $t('settings.parser.formulaRecognition') }}</t-checkbox>
-              <t-checkbox v-model="config.mineru_enable_table">{{ $t('settings.parser.tableRecognition') }}</t-checkbox>
-            </div>
-          </div>
-          <div class="form-item">
-            <label class="form-label">{{ t('settings.parser.language') }}</label>
-            <t-input
-              v-model="config.mineru_language"
-              :placeholder="$t('settings.parser.languagePlaceholder')"
-              clearable
-            />
-          </div>
-        </section>
+        <!-- MinerU 3.x 旧版参数区块已按 fork 决策移除（部署固定 4.3，仅保留
+             tier 与 parse_method 这两个 4.x 生效参数）。 -->
 
         <!-- Section 3 — mineru_cloud 云 API 配置 -->
         <section v-if="currentEngine.Name === 'mineru_cloud'" class="setting-drawer__section">
@@ -449,7 +410,9 @@ const ENGINE_DOC_LINKS: Record<string, string> = {
   paddleocr_vl_cloud: 'https://aistudio.baidu.com/paddleocr',
 }
 
-/** 解析引擎配置默认值（与 DocReader/Python 侧一致） */
+/** 解析引擎配置默认值（与 DocReader/Python 侧一致）
+ *  Fork：MinerU 固定 4.3，3.x-only 参数（model/effort/vlm_server_url/
+ *  formula/table/language/enable_ocr）不再持有与提交。 */
 const DEFAULT_PARSER_CONFIG: ParserEngineConfig = {
   docreader_addr: '',
   docreader_transport: 'grpc',
@@ -457,14 +420,7 @@ const DEFAULT_PARSER_CONFIG: ParserEngineConfig = {
   mineru_api_key: '',
   mineru_server_api_key: '',
   mineru_tier: '',
-  mineru_model: 'pipeline',
-  mineru_effort: '',
-  mineru_vlm_server_url: '',
-  mineru_enable_formula: true,
-  mineru_enable_table: true,
   mineru_parse_method: 'auto',
-  mineru_enable_ocr: true,
-  mineru_language: 'ch',
   mineru_cloud_model: 'pipeline',
   mineru_cloud_enable_formula: true,
   mineru_cloud_enable_table: true,
@@ -599,14 +555,7 @@ async function loadConfig() {
       mineru_api_key: data?.mineru_api_key ?? DEFAULT_PARSER_CONFIG.mineru_api_key ?? '',
       mineru_server_api_key: data?.mineru_server_api_key ?? DEFAULT_PARSER_CONFIG.mineru_server_api_key ?? '',
       mineru_tier: data?.mineru_tier ?? DEFAULT_PARSER_CONFIG.mineru_tier ?? '',
-      mineru_model: data?.mineru_model ?? DEFAULT_PARSER_CONFIG.mineru_model ?? '',
-      mineru_effort: data?.mineru_effort ?? DEFAULT_PARSER_CONFIG.mineru_effort ?? '',
-      mineru_vlm_server_url: data?.mineru_vlm_server_url ?? DEFAULT_PARSER_CONFIG.mineru_vlm_server_url ?? '',
-      mineru_enable_formula: data?.mineru_enable_formula ?? DEFAULT_PARSER_CONFIG.mineru_enable_formula ?? true,
-      mineru_enable_table: data?.mineru_enable_table ?? DEFAULT_PARSER_CONFIG.mineru_enable_table ?? true,
       mineru_parse_method: data?.mineru_parse_method ?? (data?.mineru_enable_ocr === false ? 'txt' : 'auto'),
-      mineru_enable_ocr: data?.mineru_enable_ocr ?? DEFAULT_PARSER_CONFIG.mineru_enable_ocr ?? true,
-      mineru_language: data?.mineru_language ?? DEFAULT_PARSER_CONFIG.mineru_language ?? 'ch',
       mineru_cloud_model: data?.mineru_cloud_model ?? DEFAULT_PARSER_CONFIG.mineru_cloud_model ?? '',
       mineru_cloud_enable_formula: data?.mineru_cloud_enable_formula ?? DEFAULT_PARSER_CONFIG.mineru_cloud_enable_formula ?? true,
       mineru_cloud_enable_table: data?.mineru_cloud_enable_table ?? DEFAULT_PARSER_CONFIG.mineru_cloud_enable_table ?? true,
@@ -633,6 +582,10 @@ async function loadAll() {
 }
 
 function buildConfigPayload(): ParserEngineConfig {
+  // Fork: deployment-locked fields round-trip the masked placeholder for
+  // non-system-admins (the backend ignores submitted values anyway); 3.x
+  // legacy MinerU parameters are intentionally absent so stored inert
+  // values get cleared on save.
   return {
     docreader_addr: config.value.docreader_addr?.trim() ?? '',
     docreader_transport: (config.value.docreader_transport ?? 'grpc').trim() || 'grpc',
@@ -640,15 +593,7 @@ function buildConfigPayload(): ParserEngineConfig {
     mineru_api_key: config.value.mineru_api_key?.trim() ?? '',
     mineru_server_api_key: config.value.mineru_server_api_key?.trim() ?? '',
     mineru_tier: config.value.mineru_tier?.trim() ?? '',
-    mineru_model: config.value.mineru_model?.trim() ?? '',
-    mineru_effort: config.value.mineru_effort ?? '',
-    mineru_vlm_server_url: config.value.mineru_vlm_server_url?.trim() ?? '',
-    mineru_enable_formula: config.value.mineru_enable_formula,
-    mineru_enable_table: config.value.mineru_enable_table,
     mineru_parse_method: config.value.mineru_parse_method ?? 'auto',
-    // Keep the legacy toggle during rolling upgrades. New servers prefer parse_method.
-    mineru_enable_ocr: config.value.mineru_parse_method !== 'txt',
-    mineru_language: config.value.mineru_language?.trim() ?? '',
     mineru_cloud_model: config.value.mineru_cloud_model?.trim() ?? '',
     mineru_cloud_enable_formula: config.value.mineru_cloud_enable_formula,
     mineru_cloud_enable_table: config.value.mineru_cloud_enable_table,

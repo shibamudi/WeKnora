@@ -20,10 +20,27 @@ func TestParserEngineCheckOverrides_PreservesStoredSecrets(t *testing.T) {
 		MinerUEndpoint:        "http://mineru-old",
 	}
 
-	merged := types.MergeParserEngineConfigForUpdate(&body, existing)
+	merged := types.MergeParserEngineConfigForUpdate(&body, existing, false)
 	require.NotNil(t, merged)
 	overrides := merged.ToOverridesMap()
 	assert.Equal(t, "mineru-secret", overrides["mineru_api_key"])
 	assert.Equal(t, "paddle-secret", overrides["paddleocr_vl_cloud_token"])
 	assert.Equal(t, "http://mineru-new", overrides["mineru_endpoint"])
+}
+
+func TestParserEngineCheckOverrides_NonAdminKeepsStoredDeploymentFields(t *testing.T) {
+	body := types.ParserEngineConfig{
+		MinerUEndpoint:     "http://mineru-attacker",
+		MinerUServerAPIKey: "attacker-key",
+	}
+	existing := &types.ParserEngineConfig{
+		MinerUEndpoint:     "http://mineru-stored",
+		MinerUServerAPIKey: "stored-server-key",
+	}
+
+	merged := types.MergeParserEngineConfigForUpdate(&body, existing, true)
+	require.NotNil(t, merged)
+	overrides := merged.ToOverridesMap()
+	assert.Equal(t, "http://mineru-stored", overrides["mineru_endpoint"])
+	assert.Equal(t, "stored-server-key", overrides["mineru_server_api_key"])
 }

@@ -65,7 +65,10 @@ func NewTenantResponseWithRole(tenant *types.Tenant, role types.TenantRole) *Ten
 	}
 	if includeSecrets {
 		resp.WebSearchConfig = types.WebSearchConfigForResponse(tenant.WebSearchConfig, true)
-		resp.ParserEngineConfig = types.ParserEngineConfigForResponse(tenant.ParserEngineConfig, true)
+		// Fork: deployment-locked parser fields are never surfaced in tenant
+		// detail / auth responses, even for admins — system administrators
+		// read and edit them through the parser-engine-config KV endpoint.
+		resp.ParserEngineConfig = types.ParserEngineConfigForResponse(tenant.ParserEngineConfig, true, true)
 		resp.Credentials = types.CredentialsConfigForResponse(tenant.Credentials, true)
 		resp.StorageEngineConfig = types.StorageEngineConfigForResponse(tenant.StorageEngineConfig, true)
 	}

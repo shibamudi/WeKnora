@@ -20,9 +20,37 @@ func WebSearchConfigForResponse(cfg *WebSearchConfig, maskSecrets bool) *WebSear
 	return &out
 }
 
+// ParserDeploymentLockedOverrideKeys are the ParserEngineOverrides keys that
+// carry deployment-provided MinerU connection settings. In this fork the
+// self-hosted MinerU service is a deployment asset (env-materialized into
+// every workspace), so these keys are locked to system administrators:
+// tenant KV updates ignore caller-supplied values for them and per-upload
+// parser_engine_overrides strip them entirely. mineru_api_key (MinerU Cloud
+// BYO key), paddleocr_vl_* and the behavior knobs are deliberately NOT in
+// this set.
+var ParserDeploymentLockedOverrideKeys = []string{
+	"mineru_endpoint",
+	"mineru_server_api_key",
+	"mineru_vlm_server_url",
+}
+
+// IsParserDeploymentLockedOverrideKey reports whether key is one of the
+// deployment-locked parser override keys.
+func IsParserDeploymentLockedOverrideKey(key string) bool {
+	for _, k := range ParserDeploymentLockedOverrideKeys {
+		if k == key {
+			return true
+		}
+	}
+	return false
+}
+
 // ParserEngineConfigForResponse returns a copy with secret fields redacted
-// when maskSecrets is true.
-func ParserEngineConfigForResponse(cfg *ParserEngineConfig, maskSecrets bool) *ParserEngineConfig {
+// when maskSecrets is true. When lockDeploymentFields is true the
+// deployment-provided MinerU connection fields (endpoint, server API key,
+// vLLM server URL) are additionally redacted with the placeholder whenever
+// set, so non-system-admin callers cannot read the deployment topology.
+func ParserEngineConfigForResponse(cfg *ParserEngineConfig, maskSecrets bool, lockDeploymentFields bool) *ParserEngineConfig {
 	if cfg == nil {
 		return nil
 	}
@@ -38,6 +66,14 @@ func ParserEngineConfigForResponse(cfg *ParserEngineConfig, maskSecrets bool) *P
 	}
 	if out.PaddleOCRVLCloudToken != "" {
 		out.PaddleOCRVLCloudToken = RedactedSecretPlaceholder
+	}
+	if lockDeploymentFields {
+		if out.MinerUEndpoint != "" {
+			out.MinerUEndpoint = RedactedSecretPlaceholder
+		}
+		if out.MinerUVLMServerURL != "" {
+			out.MinerUVLMServerURL = RedactedSecretPlaceholder
+		}
 	}
 	return &out
 }
@@ -159,8 +195,11 @@ func MergeWebSearchConfigForUpdate(incoming, existing *WebSearchConfig) *WebSear
 }
 
 // MergeParserEngineConfigForUpdate applies preserve semantics to secret fields
-// on tenant KV PUT.
-func MergeParserEngineConfigForUpdate(incoming, existing *ParserEngineConfig) *ParserEngineConfig {
+// on tenant KV PUT. When preserveDeploymentFields is true the deployment-provided
+// MinerU connection fields are taken from existing unconditionally, so a
+// non-system-admin caller can neither read nor change them; the caller's
+// placeholder or fresh values for those fields are ignored.
+func MergeParserEngineConfigForUpdate(incoming, existing *ParserEngineConfig, preserveDeploymentFields bool) *ParserEngineConfig {
 	if incoming == nil {
 		return nil
 	}
@@ -172,6 +211,11 @@ func MergeParserEngineConfigForUpdate(incoming, existing *ParserEngineConfig) *P
 	out.MinerUAPIKey = PreserveIfRedacted(out.MinerUAPIKey, prev.MinerUAPIKey)
 	out.MinerUServerAPIKey = PreserveIfRedacted(out.MinerUServerAPIKey, prev.MinerUServerAPIKey)
 	out.PaddleOCRVLCloudToken = PreserveIfRedacted(out.PaddleOCRVLCloudToken, prev.PaddleOCRVLCloudToken)
+	if preserveDeploymentFields {
+		out.MinerUEndpoint = prev.MinerUEndpoint
+		out.MinerUServerAPIKey = prev.MinerUServerAPIKey
+		out.MinerUVLMServerURL = prev.MinerUVLMServerURL
+	}
 	// Chat attachment parser rules are configured per agent; preserve any legacy
 	// tenant-level rules when the settings UI omits this field on engine updates.
 	if incoming.ChatParserEngineRules == nil && existing != nil {

@@ -529,7 +529,10 @@ func (h *SystemHandler) CheckParserEngines(c *gin.Context) {
 			existing = t.ParserEngineConfig
 		}
 	}
-	merged := types.MergeParserEngineConfigForUpdate(&body, existing)
+	// Fork: deployment-locked MinerU fields keep the stored values for
+	// non-system-admin callers, so an availability check always probes the
+	// deployment endpoint rather than a caller-supplied URL.
+	merged := types.MergeParserEngineConfigForUpdate(&body, existing, !types.IsSystemAdminFromContext(c.Request.Context()))
 	overrides := merged.ToOverridesMap()
 	if tenant != nil {
 		if creds := tenant.Credentials.GetWeKnoraCloud(); creds != nil {

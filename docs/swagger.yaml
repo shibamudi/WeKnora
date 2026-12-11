@@ -30342,6 +30342,7 @@ paths:
         获取空间级别的KV配置。支持 web-search-config、prompt-templates、parser-engine-config、
         storage-engine-config、chat-history-config、retrieval-config、memory-config、
         assistant-config、default-settings。
+        Fork：parser-engine-config 的自部署 MinerU 连接字段（endpoint/server api key）仅系统管理员可见。
       parameters:
       - description: 配置键名
         in: path
@@ -30372,6 +30373,7 @@ paths:
       description: |-
         更新空间级别的KV配置。支持 web-search-config、parser-engine-config、storage-engine-config、
         chat-history-config、retrieval-config、memory-config、assistant-config、default-settings。
+        Fork：parser-engine-config 的自部署 MinerU 连接字段（endpoint/server api key）仅系统管理员可改。
       parameters:
       - description: 配置键名
         in: path

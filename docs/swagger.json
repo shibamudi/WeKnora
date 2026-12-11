@@ -23114,7 +23114,7 @@
         },
         "/tenants/kv/{key}": {
             "get": {
-                "description": "获取空间级别的KV配置。支持 web-search-config、prompt-templates、parser-engine-config、\nstorage-engine-config、chat-history-config、retrieval-config、memory-config、\nassistant-config、default-settings。",
+                "description": "获取空间级别的KV配置。支持 web-search-config、prompt-templates、parser-engine-config、\nstorage-engine-config、chat-history-config、retrieval-config、memory-config、\nassistant-config、default-settings。\nFork：parser-engine-config 的自部署 MinerU 连接字段（endpoint/server api key）仅系统管理员可见。",
                 "consumes": [
                     "application/json"
                 ],
@@ -23159,7 +23159,7 @@
                 ]
             },
             "put": {
-                "description": "更新空间级别的KV配置。支持 web-search-config、parser-engine-config、storage-engine-config、\nchat-history-config、retrieval-config、memory-config、assistant-config、default-settings。",
+                "description": "更新空间级别的KV配置。支持 web-search-config、parser-engine-config、storage-engine-config、\nchat-history-config、retrieval-config、memory-config、assistant-config、default-settings。\nFork：parser-engine-config 的自部署 MinerU 连接字段（endpoint/server api key）仅系统管理员可改。",
                 "consumes": [
                     "application/json"
                 ],

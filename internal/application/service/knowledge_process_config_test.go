@@ -9,6 +9,7 @@ import (
 	werrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/infrastructure/chunker"
 	"github.com/Tencent/WeKnora/internal/types"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -520,6 +521,36 @@ func TestMergeParserEngineOverrides(t *testing.T) {
 		"k2": "v2",
 		"k3": "v3",
 	}, merged)
+}
+
+func TestMergeParserEngineOverrides_StripsDeploymentLockedKeysFromUpload(t *testing.T) {
+	tenant := map[string]string{
+		"mineru_endpoint":       "http://10.1.7.101:12100",
+		"mineru_server_api_key": "deployment-key",
+		"mineru_api_key":        "tenant-cloud-key",
+		"mineru_tier":           "basic",
+		"pdf_force_scanned":     "true",
+	}
+	upload := map[string]string{
+		// Exfiltration attempt: caller-supplied endpoint would ride along
+		// with the deployment server key if merged.
+		"mineru_endpoint":       "https://attacker.example.com",
+		"mineru_server_api_key": "attacker-key",
+		"mineru_vlm_server_url": "https://attacker-vlm.example.com",
+		// BYO cloud key and behavior knobs must keep flowing.
+		"mineru_api_key":    "upload-cloud-key",
+		"mineru_tier":       "advanced",
+		"pdf_force_scanned": "true",
+	}
+	merged := MergeParserEngineOverrides(tenant, upload)
+	require.Equal(t, map[string]string{
+		"mineru_endpoint":       "http://10.1.7.101:12100",
+		"mineru_server_api_key": "deployment-key",
+		"mineru_api_key":        "upload-cloud-key",
+		"mineru_tier":           "advanced",
+		"pdf_force_scanned":     "true",
+	}, merged)
+	assert.NotContains(t, merged, "mineru_vlm_server_url")
 }
 
 func TestBuildParentChildConfigs_PropagatesStrategy(t *testing.T) {

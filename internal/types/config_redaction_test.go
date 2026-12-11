@@ -53,7 +53,7 @@ func TestMergeParserEngineConfigForUpdate_PreservesRedactedSecrets(t *testing.T)
 		PaddleOCRVLCloudToken: RedactedSecretPlaceholder,
 		MinerUEndpoint:        "http://mineru-new",
 	}
-	merged := MergeParserEngineConfigForUpdate(incoming, existing)
+	merged := MergeParserEngineConfigForUpdate(incoming, existing, false)
 	require.NotNil(t, merged)
 	assert.Equal(t, "mineru-secret", merged.MinerUAPIKey)
 	assert.Equal(t, "mineru-server-secret", merged.MinerUServerAPIKey)
@@ -67,11 +67,89 @@ func TestParserEngineConfigForResponse_MasksMinerUSecrets(t *testing.T) {
 		MinerUServerAPIKey: "mineru-server-secret",
 		MinerUEndpoint:     "http://mineru",
 	}
-	resp := ParserEngineConfigForResponse(cfg, true)
+	resp := ParserEngineConfigForResponse(cfg, true, false)
 	require.NotNil(t, resp)
 	assert.Equal(t, RedactedSecretPlaceholder, resp.MinerUAPIKey)
 	assert.Equal(t, RedactedSecretPlaceholder, resp.MinerUServerAPIKey)
 	assert.Equal(t, "http://mineru", resp.MinerUEndpoint)
+}
+
+func TestParserEngineConfigForResponse_LocksDeploymentFields(t *testing.T) {
+	cfg := &ParserEngineConfig{
+		MinerUEndpoint:      "http://10.1.7.101:12100",
+		MinerUServerAPIKey:  "deployment-key",
+		MinerUVLMServerURL:  "http://vlm.internal:8000",
+		MinerUAPIKey:        "cloud-byo-key",
+		MinerUTier:          "advanced",
+		MinerUParseMethod:   "auto",
+		PaddleOCRVLEndpoint: "http://paddle-self-hosted:8080",
+	}
+	resp := ParserEngineConfigForResponse(cfg, true, true)
+	require.NotNil(t, resp)
+	assert.Equal(t, RedactedSecretPlaceholder, resp.MinerUEndpoint)
+	assert.Equal(t, RedactedSecretPlaceholder, resp.MinerUServerAPIKey)
+	assert.Equal(t, RedactedSecretPlaceholder, resp.MinerUVLMServerURL)
+	assert.Equal(t, RedactedSecretPlaceholder, resp.MinerUAPIKey)
+	assert.Equal(t, "advanced", resp.MinerUTier)
+	assert.Equal(t, "auto", resp.MinerUParseMethod)
+	assert.Equal(t, "http://paddle-self-hosted:8080", resp.PaddleOCRVLEndpoint)
+}
+
+func TestParserEngineConfigForResponse_LockedFieldsStayEmptyWhenUnset(t *testing.T) {
+	cfg := &ParserEngineConfig{MinerUAPIKey: "cloud-byo-key"}
+	resp := ParserEngineConfigForResponse(cfg, true, true)
+	require.NotNil(t, resp)
+	assert.Empty(t, resp.MinerUEndpoint)
+	assert.Empty(t, resp.MinerUServerAPIKey)
+	assert.Empty(t, resp.MinerUVLMServerURL)
+}
+
+func TestMergeParserEngineConfigForUpdate_PreservesDeploymentFieldsForNonAdmin(t *testing.T) {
+	existing := &ParserEngineConfig{
+		MinerUEndpoint:     "http://10.1.7.101:12100",
+		MinerUServerAPIKey: "deployment-key",
+		MinerUVLMServerURL: "http://vlm.internal:8000",
+		MinerUAPIKey:       "cloud-byo-key",
+		MinerUTier:         "basic",
+	}
+	incoming := &ParserEngineConfig{
+		MinerUEndpoint:     "https://evil.example.com",
+		MinerUServerAPIKey: "attacker-key",
+		MinerUVLMServerURL: "https://evil-vlm.example.com",
+		MinerUAPIKey:       "new-cloud-key",
+		MinerUTier:         "advanced",
+	}
+	merged := MergeParserEngineConfigForUpdate(incoming, existing, true)
+	require.NotNil(t, merged)
+	assert.Equal(t, "http://10.1.7.101:12100", merged.MinerUEndpoint)
+	assert.Equal(t, "deployment-key", merged.MinerUServerAPIKey)
+	assert.Equal(t, "http://vlm.internal:8000", merged.MinerUVLMServerURL)
+	assert.Equal(t, "new-cloud-key", merged.MinerUAPIKey)
+	assert.Equal(t, "advanced", merged.MinerUTier)
+}
+
+func TestMergeParserEngineConfigForUpdate_AdminCanChangeDeploymentFields(t *testing.T) {
+	existing := &ParserEngineConfig{
+		MinerUEndpoint:     "http://old-endpoint",
+		MinerUServerAPIKey: "old-key",
+	}
+	incoming := &ParserEngineConfig{
+		MinerUEndpoint:     "http://new-endpoint",
+		MinerUServerAPIKey: "new-server-key",
+	}
+	merged := MergeParserEngineConfigForUpdate(incoming, existing, false)
+	require.NotNil(t, merged)
+	assert.Equal(t, "http://new-endpoint", merged.MinerUEndpoint)
+	assert.Equal(t, "new-server-key", merged.MinerUServerAPIKey)
+}
+
+func TestIsParserDeploymentLockedOverrideKey(t *testing.T) {
+	for _, key := range ParserDeploymentLockedOverrideKeys {
+		assert.True(t, IsParserDeploymentLockedOverrideKey(key), key)
+	}
+	for _, key := range []string{"mineru_api_key", "mineru_tier", "pdf_force_scanned", "paddleocr_vl_endpoint", "xlsx_first_row_as_header"} {
+		assert.False(t, IsParserDeploymentLockedOverrideKey(key), key)
+	}
 }
 
 func TestMergeParserEngineConfigForUpdate_PreservesLegacyChatParserRules(t *testing.T) {
@@ -83,7 +161,7 @@ func TestMergeParserEngineConfigForUpdate_PreservesLegacyChatParserRules(t *test
 	incoming := &ParserEngineConfig{
 		MinerUEndpoint: "http://mineru-new",
 	}
-	merged := MergeParserEngineConfigForUpdate(incoming, existing)
+	merged := MergeParserEngineConfigForUpdate(incoming, existing, false)
 	require.NotNil(t, merged)
 	require.Len(t, merged.ChatParserEngineRules, 1)
 	assert.Equal(t, "mineru", merged.ChatParserEngineRules[0].Engine)
@@ -161,7 +239,7 @@ func TestMergeStorageEngineConfigForUpdate_ClearsS3Credentials(t *testing.T) {
 }
 
 func TestParserEngineConfigForResponse_NilSafe(t *testing.T) {
-	assert.Nil(t, ParserEngineConfigForResponse(nil, true))
+	assert.Nil(t, ParserEngineConfigForResponse(nil, true, true))
 }
 
 func TestStorageEngineConfigForResponse_NilSafe(t *testing.T) {

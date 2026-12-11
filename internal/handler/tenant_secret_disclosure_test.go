@@ -64,6 +64,10 @@ func (s *stubTenantService) GetWeKnoraCloudCredentials(context.Context) *types.W
 }
 
 func newTenantHandlerTestEngine(t *testing.T, role types.TenantRole, tenant *types.Tenant) *gin.Engine {
+	return newTenantHandlerTestEngineWithSysAdmin(t, role, tenant, false)
+}
+
+func newTenantHandlerTestEngineWithSysAdmin(t *testing.T, role types.TenantRole, tenant *types.Tenant, sysAdmin bool) *gin.Engine {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	h := &TenantHandler{service: &stubTenantService{tenant: tenant}}
@@ -75,6 +79,7 @@ func newTenantHandlerTestEngine(t *testing.T, role types.TenantRole, tenant *typ
 		ctx = context.WithValue(ctx, types.TenantIDContextKey, tenant.ID)
 		ctx = context.WithValue(ctx, types.TenantRoleContextKey, role)
 		ctx = context.WithValue(ctx, types.TenantInfoContextKey, tenant)
+		ctx = context.WithValue(ctx, types.SystemAdminContextKey, sysAdmin)
 		c.Request = c.Request.WithContext(ctx)
 		c.Set(types.TenantIDContextKey.String(), tenant.ID)
 		c.Next()
@@ -151,7 +156,9 @@ func secretTenantFixture() *types.Tenant {
 			APIKey: "legacy-search-secret-999",
 		},
 		ParserEngineConfig: &types.ParserEngineConfig{
-			MinerUAPIKey: "parser-secret-123",
+			MinerUAPIKey:       "parser-secret-123",
+			MinerUEndpoint:     "https://example.com/mineru-deployed",
+			MinerUServerAPIKey: "deployment-server-key-456",
 		},
 		StorageEngineConfig: &types.StorageEngineConfig{
 			MinIO: &types.MinIOEngineConfig{
@@ -184,7 +191,75 @@ func TestPutTenantParserConfigAdminPreservesRedactedSecrets(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.NotNil(t, tenant.ParserEngineConfig)
 	assert.Equal(t, "parser-secret-123", tenant.ParserEngineConfig.MinerUAPIKey)
-	assert.Equal(t, "https://example.com/mineru", tenant.ParserEngineConfig.MinerUEndpoint)
+	// Deployment endpoint is locked to system admins; the workspace admin's
+	// submitted value is ignored in favor of the stored deployment value.
+	assert.Equal(t, "https://example.com/mineru-deployed", tenant.ParserEngineConfig.MinerUEndpoint)
+	assert.NotContains(t, rec.Body.String(), "https://example.com/mineru-deployed")
+	assert.NotContains(t, rec.Body.String(), "https://example.com/mineru")
+}
+
+func TestGetTenantKVAdminSeesLockedDeploymentFields(t *testing.T) {
+	tenant := secretTenantFixture()
+	engine := newTenantHandlerTestEngine(t, types.TenantRoleAdmin, tenant)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/tenants/kv/parser-engine-config", nil)
+	engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var payload struct {
+		Success bool                     `json:"success"`
+		Data    types.ParserEngineConfig `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	assert.Equal(t, types.RedactedSecretPlaceholder, payload.Data.MinerUEndpoint)
+	assert.Equal(t, types.RedactedSecretPlaceholder, payload.Data.MinerUServerAPIKey)
+	assert.NotContains(t, rec.Body.String(), "example.com/mineru-deployed")
+	assert.NotContains(t, rec.Body.String(), "deployment-server-key-456")
+}
+
+func TestGetTenantKVSysAdminSeesDeploymentFields(t *testing.T) {
+	tenant := secretTenantFixture()
+	engine := newTenantHandlerTestEngineWithSysAdmin(t, types.TenantRoleAdmin, tenant, true)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/tenants/kv/parser-engine-config", nil)
+	engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var payload struct {
+		Success bool                     `json:"success"`
+		Data    types.ParserEngineConfig `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &payload))
+	assert.Equal(t, "https://example.com/mineru-deployed", payload.Data.MinerUEndpoint)
+	assert.NotContains(t, rec.Body.String(), "deployment-server-key-456")
+}
+
+func TestPutTenantParserConfigSysAdminCanChangeDeploymentFields(t *testing.T) {
+	tenant := secretTenantFixture()
+	engine := newTenantHandlerTestEngineWithSysAdmin(t, types.TenantRoleAdmin, tenant, true)
+
+	body := `{"mineru_endpoint":"https://example.com/new-deployment","mineru_server_api_key":"rotated-key"}`
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/tenants/kv/parser-engine-config", strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, "https://example.com/new-deployment", tenant.ParserEngineConfig.MinerUEndpoint)
+	assert.Equal(t, "rotated-key", tenant.ParserEngineConfig.MinerUServerAPIKey)
+}
+
+func TestGetTenantAdminDetailDoesNotLeakDeploymentEndpoint(t *testing.T) {
+	tenant := secretTenantFixture()
+	engine := newTenantHandlerTestEngineWithSysAdmin(t, types.TenantRoleAdmin, tenant, true)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/tenants/42", nil)
+	engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	assert.NotContains(t, rec.Body.String(), "example.com/mineru-deployed")
+	assert.NotContains(t, rec.Body.String(), "deployment-server-key-456")
 }
 
 func (s *stubTenantService) UpdateTenantProfile(context.Context, uint64, *string, *string) (*types.Tenant, error) {

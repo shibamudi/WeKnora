@@ -381,12 +381,19 @@ func mergeExtractConfig(base types.ExtractConfig, override *types.ExtractConfig)
 }
 
 // MergeParserEngineOverrides merges upload overrides on top of tenant overrides safely.
+// Fork: deployment-locked keys (MinerU self-hosted endpoint / server API key /
+// vLLM server URL) supplied by the upload caller are dropped — otherwise a
+// Contributor could point a parse at an arbitrary public URL while the merged
+// map still carries the deployment server key, exfiltrating it to that URL.
 func MergeParserEngineOverrides(tenantOverrides map[string]string, uploadOverrides map[string]string) map[string]string {
 	merged := make(map[string]string)
 	for k, v := range tenantOverrides {
 		merged[k] = v
 	}
 	for k, v := range uploadOverrides {
+		if types.IsParserDeploymentLockedOverrideKey(k) {
+			continue
+		}
 		merged[k] = v
 	}
 	return merged
