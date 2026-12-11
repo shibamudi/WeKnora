@@ -21,9 +21,12 @@ import (
 
 // TenantInvitationHandler exposes the tenant-scoped CRUD on the
 // `tenant_invitations` table plus the user-self-service inbox endpoints
-// (/me/invitations*). Route-level RBAC: tenant routes are Owner-gated
-// (POST/DELETE) or Viewer-gated (GET); inbox routes only require
-// authentication (the service enforces "only invitee can act").
+// (/me/invitations*). Route-level RBAC: invitation create/revoke and
+// share-link create are Admin-gated (local fork), listing is
+// Viewer-gated; the owner role can never be granted through any
+// invitation path — member promotion is the only route to ownership.
+// Inbox routes only require authentication (the service enforces
+// "only invitee can act").
 type TenantInvitationHandler struct {
 	invitationService interfaces.TenantInvitationService
 	userService       interfaces.UserService
@@ -57,12 +60,15 @@ func NewTenantInvitationHandler(
 }
 
 // createInvitationRequest is the JSON body for POST /tenants/:id/invitations.
-// Email is the user-facing identifier; the handler resolves it to a
-// User row before delegating to the service. The optional Message is
-// surfaced in the invitee's inbox.
+// The invitee is addressed by UserID — the trusted-header identity (campus
+// student/staff ID). A person who has never logged in gets a deferred
+// invitation: no account is created; they claim the row at their first
+// trusted-session login. The stock email field was removed in this fork
+// (trusted-header auth makes every email a synthetic alias of the member
+// ID). The optional Message is surfaced in the invitee's inbox.
 type createInvitationRequest struct {
-	Email   string           `json:"email" binding:"required,email"`
-	Role    types.TenantRole `json:"role" binding:"required"`
+	UserID  string           `json:"user_id" binding:"required,max=64"`
+	Role    types.TenantRole `json:"role"    binding:"required"`
 	Message string           `json:"message"`
 }
 
@@ -87,9 +93,11 @@ func parseInvitationIDFromPath(c *gin.Context) (uint64, bool) {
 // rather than dropping the response. usersByID and tenantsByID let the
 // caller batch the lookups when projecting a list.
 //
-// Share-link rows (InviteeUserID == "") get the IsShareLink flag set
-// so the SPA can render them differently. invite_url is NOT populated
-// here — projectInvitationWithLink layers it on for the management
+// Share-link rows (InviteeUserID == "" AND Token != "") get the
+// IsShareLink flag set so the SPA can render them differently; deferred
+// rows also carry an empty InviteeUserID but no token and must not be
+// mis-flagged. invite_url is NOT populated here —
+// projectInvitationWithLink layers it on for the management
 // view that needs the copy-link affordance.
 func projectInvitation(
 	inv *types.TenantInvitation,
@@ -97,18 +105,19 @@ func projectInvitation(
 	tenantsByID map[uint64]*types.Tenant,
 ) types.TenantInvitationResponse {
 	resp := types.TenantInvitationResponse{
-		ID:            inv.ID,
-		TenantID:      inv.TenantID,
-		InviteeUserID: inv.InviteeUserID,
-		InvitedBy:     inv.InvitedBy,
-		Role:          inv.Role,
-		Status:        inv.Status,
-		Message:       inv.Message,
-		ExpiresAt:     inv.ExpiresAt,
-		RespondedAt:   inv.RespondedAt,
-		CreatedAt:     inv.CreatedAt,
-		IsShareLink:   inv.InviteeUserID == "",
-		AcceptedCount: inv.AcceptedCount,
+		ID:               inv.ID,
+		TenantID:         inv.TenantID,
+		InviteeUserID:    inv.InviteeUserID,
+		InviteeTrustedID: inv.InviteeTrustedID,
+		InvitedBy:        inv.InvitedBy,
+		Role:             inv.Role,
+		Status:           inv.Status,
+		Message:          inv.Message,
+		ExpiresAt:        inv.ExpiresAt,
+		RespondedAt:      inv.RespondedAt,
+		CreatedAt:        inv.CreatedAt,
+		IsShareLink:      inv.InviteeUserID == "" && inv.Token != "",
+		AcceptedCount:    inv.AcceptedCount,
 	}
 	if u, ok := usersByID[inv.InviteeUserID]; ok && u != nil {
 		resp.InviteeEmail = u.Email
@@ -227,14 +236,20 @@ func (h *TenantInvitationHandler) ListTenantInvitations(c *gin.Context) {
 	}
 
 	usersByID := h.hydrateUsers(c, rows)
-	showShareLinks := types.TenantRoleFromContext(ctx).HasPermission(types.TenantRoleOwner)
+	callerRole := types.TenantRoleFromContext(ctx)
+	showAllLinks := callerRole.HasPermission(types.TenantRoleOwner)
+	// Share-link URLs embed the registration token — the caller may
+	// re-copy a link only if they could mint an equivalent one:
+	// Owners see every link, Admins (fork: invitation management is
+	// Admin+) see non-owner-role links. An Owner-granting link stays
+	// Owner-only so an Admin can never hand out owner membership by
+	// re-sharing a token they did not create.
+	showAdminLinks := !showAllLinks && callerRole.HasPermission(types.TenantRoleAdmin)
 	resp := make([]types.TenantInvitationResponse, 0, len(rows))
 	for _, inv := range rows {
 		// Within the tenant view we don't bother hydrating tenant name
 		// (the caller already knows the tenant). Pass an empty map.
-		// Share-link URLs embed the registration token — only Owners may
-		// re-copy them; other roles see metadata without invite_url.
-		if showShareLinks {
+		if showAllLinks || (showAdminLinks && inv.Role != types.TenantRoleOwner) {
 			resp = append(resp, h.projectInvitationWithLink(inv, usersByID, nil))
 		} else {
 			resp = append(resp, projectInvitation(inv, usersByID, nil))
@@ -253,7 +268,7 @@ func (h *TenantInvitationHandler) ListTenantInvitations(c *gin.Context) {
 
 // CreateInvitation godoc
 // @Summary      发出空间邀请
-// @Description  Owner 通过邮箱邀请已注册用户加入空间。开启 tenant.auto_accept_invitation 后被邀请人立即自动加入（响应为成员结构），否则需在 /me/invitations 接受后成为成员。
+// @Description  按学工号（可信身份）发出空间邀请。该学工号从未登录过时创建挂起邀请（不建账号，对方首次登录后看到邀请）；已登录过则走站内确认流程。开启 tenant.auto_accept_invitation 后已登录的被邀请人立即自动加入（响应为成员结构）。
 // @Tags         空间邀请
 // @Accept       json
 // @Produce      json
@@ -279,23 +294,66 @@ func (h *TenantInvitationHandler) CreateInvitation(c *gin.Context) {
 		return
 	}
 
-	user, err := h.userService.GetUserByEmail(ctx, strings.TrimSpace(req.Email))
-	if err != nil {
-		if errors.Is(err, apprepo.ErrUserNotFound) {
-			c.Error(apperrors.NewNotFoundError(
-				"user with this email is not registered; ask them to sign up first"))
-			return
-		}
-		logger.Errorf(ctx, "GetUserByEmail failed: email=%s err=%v",
-			secutils.SanitizeForLog(req.Email), err)
+	// Owner membership is never granted through invitations — not even
+	// by the workspace owner. Promoting an existing member (the
+	// Owner-gated member role change) is the only path, keeping
+	// ownership transfer a deliberate two-step act on someone who has
+	// already joined. Covers the pending, deferred and auto-accept
+	// direct-add paths below.
+	if req.Role == types.TenantRoleOwner {
+		c.Error(apperrors.NewForbiddenError(
+			"the owner role cannot be granted by invitation; promote an existing member instead"))
+		return
+	}
+
+	// The invitee is addressed by user_id — the trusted-header identity
+	// (campus member ID). An identity that has never logged in yields a
+	// deferred invitation. The stock email addressing was removed in this
+	// fork: under trusted-header auth every account's email is a
+	// synthetic alias of its member ID, so it named the same person with
+	// a stricter precondition (account must already exist). The ID shape
+	// is deliberately NOT validated server-side beyond max=64: trusted
+	// identity formats are deployment-defined and unresolvable rows
+	// simply expire.
+	req.UserID = strings.TrimSpace(req.UserID)
+	user, err := h.userService.GetUserByUsername(ctx, req.UserID)
+	if err != nil && !errors.Is(err, apprepo.ErrUserNotFound) {
+		logger.Errorf(ctx, "GetUserByUsername failed: username=%s err=%v",
+			secutils.SanitizeForLog(req.UserID), err)
 		c.Error(apperrors.NewInternalServerError("failed to look up user").WithDetails(err.Error()))
 		return
 	}
+	deferred := user == nil
 
 	caller, _ := types.UserIDFromContext(ctx)
 	var invitedBy *string
 	if caller != "" && !types.IsSyntheticUserID(caller) {
 		invitedBy = &caller
+	}
+
+	if deferred {
+		// Deferred invitation: the trusted identity has no account yet,
+		// so nothing is provisioned and auto-accept cannot apply (it
+		// needs a user row). The row waits for the invitee's first
+		// trusted-session login, which claims it and fills
+		// invitee_user_id; the stock inbox flow takes over from there.
+		inv, derr := h.invitationService.CreateDeferred(ctx, tenantID, req.UserID, req.Role, invitedBy, req.Message)
+		if derr != nil {
+			writeInvitationCreateError(c, ctx, derr, "CreateDeferredInvitation", tenantID,
+				"trusted_id="+secutils.SanitizeForLog(req.UserID))
+			return
+		}
+		usersByID := map[string]*types.User{}
+		if invitedBy != nil {
+			if u, lookupErr := h.userService.GetUserByID(ctx, *invitedBy); lookupErr == nil && u != nil {
+				usersByID[u.ID] = u
+			}
+		}
+		c.JSON(http.StatusCreated, gin.H{
+			"success": true,
+			"data":    projectInvitation(inv, usersByID, nil),
+		})
+		return
 	}
 
 	// Auto-accept switch (tenant.auto_accept_invitation): skip the pending
@@ -313,20 +371,7 @@ func (h *TenantInvitationHandler) CreateInvitation(c *gin.Context) {
 
 	inv, err := h.invitationService.Create(ctx, tenantID, user.ID, req.Role, invitedBy, req.Message)
 	if err != nil {
-		switch {
-		case errors.Is(err, service.ErrInvalidTenantRole):
-			c.Error(apperrors.NewValidationError(err.Error()))
-		case errors.Is(err, service.ErrAPIKeyCannotAssignOwner):
-			c.Error(apperrors.NewForbiddenError(err.Error()))
-		case errors.Is(err, service.ErrPendingInvitationExists):
-			c.Error(apperrors.NewConflictError(err.Error()))
-		case errors.Is(err, service.ErrAlreadyMember):
-			c.Error(apperrors.NewConflictError(err.Error()))
-		default:
-			logger.Errorf(ctx, "CreateInvitation failed: user=%s tenant=%d err=%v",
-				user.ID, tenantID, err)
-			c.Error(apperrors.NewInternalServerError("failed to create invitation").WithDetails(err.Error()))
-		}
+		writeInvitationCreateError(c, ctx, err, "CreateInvitation", tenantID, "user="+user.ID)
 		return
 	}
 
@@ -343,6 +388,36 @@ func (h *TenantInvitationHandler) CreateInvitation(c *gin.Context) {
 		"success": true,
 		"data":    resp,
 	})
+}
+
+// writeInvitationCreateError maps invitation-creation sentinel errors to
+// HTTP responses. Shared by the deferred and stock branches so the two
+// mappings cannot drift; ident carries the invitee identifier for the
+// error log. ErrAPIKeyCannotAssignOwner is defense in depth: the
+// owner-role handler gate fires first, but if that gate ever regresses
+// the service still rejects API-key owner grants and this maps it to 403.
+func writeInvitationCreateError(
+	c *gin.Context,
+	ctx context.Context,
+	err error,
+	operation string,
+	tenantID uint64,
+	ident string,
+) {
+	switch {
+	case errors.Is(err, service.ErrInvalidTenantRole):
+		c.Error(apperrors.NewValidationError(err.Error()))
+	case errors.Is(err, service.ErrAPIKeyCannotAssignOwner):
+		c.Error(apperrors.NewForbiddenError(err.Error()))
+	case errors.Is(err, service.ErrPendingInvitationExists):
+		c.Error(apperrors.NewConflictError(err.Error()))
+	case errors.Is(err, service.ErrAlreadyMember):
+		c.Error(apperrors.NewConflictError(err.Error()))
+	default:
+		logger.Errorf(ctx, "%s failed: ident=%s tenant=%d err=%v",
+			operation, ident, tenantID, err)
+		c.Error(apperrors.NewInternalServerError("failed to create invitation").WithDetails(err.Error()))
+	}
 }
 
 // autoAcceptInvitationAndRespond adds the invitee as an active member,
@@ -385,7 +460,7 @@ func (h *TenantInvitationHandler) autoAcceptInvitationAndRespond(
 
 // RevokeInvitation godoc
 // @Summary      撤销待接受邀请
-// @Description  Owner 取消一条还在 pending 的邀请；已 accepted/declined/revoked/expired 的行不可再撤销。
+// @Description  Admin 及以上取消一条还在 pending 的邀请；已 accepted/declined/revoked/expired 的行不可再撤销。
 // @Tags         空间邀请
 // @Produce      json
 // @Param        id      path  string  true  "空间 ID"
@@ -405,11 +480,11 @@ func (h *TenantInvitationHandler) RevokeInvitation(c *gin.Context) {
 	}
 
 	// Cross-check the invitation lives in the URL :id. The route layer
-	// already verifies the caller has Owner on the active tenant AND
-	// the URL :id matches the active tenant (PathTenantMatch), but the
-	// invitation row itself carries its own tenant_id we have to honour
-	// — otherwise an Owner of A could revoke invitations of B by URL-
-	// crafting against /tenants/A/invitations/<inv-of-B>.
+	// already verifies the caller has Admin (local fork) on the active
+	// tenant AND the URL :id matches the active tenant (PathTenantMatch),
+	// but the invitation row itself carries its own tenant_id we have to
+	// honour — otherwise a member of A could revoke invitations of B by
+	// URL-crafting against /tenants/A/invitations/<inv-of-B>.
 	inv, err := h.invitationService.GetByID(ctx, invID)
 	if err != nil {
 		logger.Errorf(ctx, "GetByID invitation failed: id=%d err=%v", invID, err)

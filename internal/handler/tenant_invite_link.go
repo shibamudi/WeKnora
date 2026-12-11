@@ -36,9 +36,10 @@ func frontendBaseURLFor(cfg *config.Config) string {
 	return strings.TrimRight(candidate, "/")
 }
 
-// buildInviteRegisterURL composes the registration URL Owners hand
-// to invitees. Plaintext token is URL-safe by construction (base64url)
-// so no extra escaping is required.
+// buildInviteRegisterURL composes the registration URL workspace
+// admins (local fork: link creation is Admin+) hand to invitees.
+// Plaintext token is URL-safe by construction (base64url) so no extra
+// escaping is required.
 func buildInviteRegisterURL(cfg *config.Config, plainToken string) string {
 	if plainToken == "" {
 		return ""
@@ -79,6 +80,16 @@ func (h *TenantInvitationHandler) CreateInviteLink(c *gin.Context) {
 	}
 	if !req.Role.IsValid() {
 		c.Error(apperrors.NewValidationError("role must be one of owner/admin/contributor/viewer"))
+		return
+	}
+
+	// Owner membership is never granted through share links either:
+	// a link that grants the owner role would hand ownership to
+	// whoever clicks it, bypassing the deliberate member-promotion
+	// path. Applies to every caller, including the workspace owner.
+	if req.Role == types.TenantRoleOwner {
+		c.Error(apperrors.NewForbiddenError(
+			"the owner role cannot be granted by invitation; promote an existing member instead"))
 		return
 	}
 

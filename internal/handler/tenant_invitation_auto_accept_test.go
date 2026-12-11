@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	apprepo "github.com/Tencent/WeKnora/internal/application/repository"
 	"github.com/Tencent/WeKnora/internal/application/service"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -50,7 +49,10 @@ func (s *autoAcceptMemberSvc) AddMember(_ context.Context, userID string, _ uint
 	}, nil
 }
 
-// autoAcceptUserSvc resolves GetUserByEmail for the 404 / happy paths.
+// autoAcceptUserSvc resolves GetUserByUsername for the happy paths.
+// The stock unknown-email 404 semantics were removed with the email
+// field: an unknown member ID now yields a deferred invitation (201),
+// covered by the user_id test file.
 type autoAcceptUserSvc struct {
 	interfaces.UserService
 	user          *types.User
@@ -59,7 +61,7 @@ type autoAcceptUserSvc struct {
 	updateCalled  bool
 }
 
-func (s *autoAcceptUserSvc) GetUserByEmail(_ context.Context, _ string) (*types.User, error) {
+func (s *autoAcceptUserSvc) GetUserByUsername(_ context.Context, _ string) (*types.User, error) {
 	return s.user, s.uerr
 }
 
@@ -128,7 +130,7 @@ func TestCreateInvitation_AutoAcceptEnabled_AddsMemberDirectly(t *testing.T) {
 	}
 	r := newAutoAcceptTestRouter(h)
 
-	w := postAutoAcceptInvitation(t, r, `{"email":"bob@x.com","role":"contributor"}`)
+	w := postAutoAcceptInvitation(t, r, `{"user_id":"bob","role":"contributor"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -172,7 +174,7 @@ func TestCreateInvitation_AutoAcceptDisabled_UsesInvitationFlow(t *testing.T) {
 	}
 	r := newAutoAcceptTestRouter(h)
 
-	w := postAutoAcceptInvitation(t, r, `{"email":"bob@x.com","role":"viewer"}`)
+	w := postAutoAcceptInvitation(t, r, `{"user_id":"bob","role":"viewer"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}
@@ -209,27 +211,9 @@ func TestCreateInvitation_AutoAccept_AlreadyMemberReturns409(t *testing.T) {
 	}
 	r := newAutoAcceptTestRouter(h)
 
-	w := postAutoAcceptInvitation(t, r, `{"email":"bob@x.com","role":"viewer"}`)
+	w := postAutoAcceptInvitation(t, r, `{"user_id":"bob","role":"viewer"}`)
 	if w.Code != http.StatusConflict {
 		t.Fatalf("status=%d body=%s, want 409", w.Code, w.Body.String())
-	}
-}
-
-func TestCreateInvitation_AutoAccept_UnknownEmailReturns404(t *testing.T) {
-	users := &autoAcceptUserSvc{uerr: apprepo.ErrUserNotFound}
-	members := &autoAcceptMemberSvc{}
-	invites := &autoAcceptInvitationSvc{}
-	h := &TenantInvitationHandler{
-		invitationService: invites,
-		userService:       users,
-		memberService:     members,
-		systemSettingSvc:  &autoAcceptSettingSvc{enabled: true},
-	}
-	r := newAutoAcceptTestRouter(h)
-
-	w := postAutoAcceptInvitation(t, r, `{"email":"ghost@x.com","role":"viewer"}`)
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("status=%d body=%s, want 404", w.Code, w.Body.String())
 	}
 }
 
@@ -245,7 +229,7 @@ func TestCreateInvitation_AutoAccept_APICannotAssignOwnerReturns403(t *testing.T
 	}
 	r := newAutoAcceptTestRouter(h)
 
-	w := postAutoAcceptInvitation(t, r, `{"email":"bob@x.com","role":"owner"}`)
+	w := postAutoAcceptInvitation(t, r, `{"user_id":"bob","role":"owner"}`)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("status=%d body=%s, want 403", w.Code, w.Body.String())
 	}
@@ -261,7 +245,7 @@ func TestCreateInvitation_AutoAcceptEnabled_NilMemberServiceReturns500(t *testin
 	}
 	r := newAutoAcceptTestRouter(h)
 
-	w := postAutoAcceptInvitation(t, r, `{"email":"bob@x.com","role":"viewer"}`)
+	w := postAutoAcceptInvitation(t, r, `{"user_id":"bob","role":"viewer"}`)
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("status=%d body=%s, want 500", w.Code, w.Body.String())
 	}
@@ -284,7 +268,7 @@ func TestCreateInvitation_AutoAccept_AdoptsTenantlessInviteeHomeTenant(t *testin
 	}
 	r := newAutoAcceptTestRouter(h)
 
-	w := postAutoAcceptInvitation(t, r, `{"email":"bob@x.com","role":"contributor"}`)
+	w := postAutoAcceptInvitation(t, r, `{"user_id":"bob","role":"contributor"}`)
 	if w.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", w.Code, w.Body.String())
 	}

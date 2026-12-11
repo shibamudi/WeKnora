@@ -909,6 +909,20 @@ func (h *AuthHandler) TrustedSession(c *gin.Context) {
 		return
 	}
 
+	// Fork #7: claim pending deferred invitations addressed to this
+	// trusted identity (issued before the invitee's first login, keyed
+	// by invitee_trusted_id). Best-effort — adoption failures log but
+	// never fail the login; unclaimed rows simply expire.
+	if th := h.configInfo.Auth.TrustedHeaderAuth; th.UserIDHeader != "" && h.invitationSvc != nil {
+		if trustedID := strings.TrimSpace(c.GetHeader(th.UserIDHeader)); trustedID != "" {
+			if err := h.invitationSvc.AdoptPendingDeferred(ctx, trustedID, user.ID); err != nil {
+				logger.Warnf(ctx,
+					"[auth] deferred invitation adoption failed: trusted=%s err=%v",
+					secutils.SanitizeForLog(trustedID), err)
+			}
+		}
+	}
+
 	response, err := h.userService.TrustedSessionLogin(ctx, user)
 	if err != nil {
 		logger.Errorf(ctx, "TrustedSession failed: %v", err)
