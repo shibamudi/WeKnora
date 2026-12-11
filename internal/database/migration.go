@@ -60,6 +60,17 @@ func setMigrationState(version uint, dirty bool, errMsg string, versionKnown boo
 	currentMigrationError = errMsg
 }
 
+// setMigrationErrorOnly records a failure WITHOUT touching the cached
+// version/dirty snapshot. The local fork chain uses this: its versions
+// number independently of the upstream chain, so feeding them through
+// setMigrationState would clobber the cached upstream version the
+// system info endpoint should report.
+func setMigrationErrorOnly(errMsg string) {
+	migrationStateMu.Lock()
+	defer migrationStateMu.Unlock()
+	currentMigrationError = errMsg
+}
+
 // captureMigrationFailure best-effort queries m for the current version so the
 // system info endpoint can show "N (failed)" instead of vanishing the row, and
 // stores the human-readable error message. Always returns the original error.
@@ -254,6 +265,94 @@ func RunMigrationsWithOptions(dsn string, opts MigrationOptions) error {
 		logger.Warnf(ctx, "Database is in dirty state! Manual intervention may be required.")
 	}
 
+	if err := runLocalForkMigrations(ctx, dsn, opts); err != nil {
+		logger.Errorf(ctx, "Local fork migrations failed: %v", err)
+		return err
+	}
+
+	return nil
+}
+
+// Fork-local migration chains run AFTER the upstream chain and keep
+// their own numbering (starting at 1) in dedicated directories, with
+// progress tracked in a separate version table
+// (schema_migrations_local). This decouples fork schema changes from
+// upstream migration numbering entirely: syncing upstream migrations
+// of any future version can neither collide with a fork migration
+// (golang-migrate rejects duplicate versions) nor be shadowed by one
+// (migrations below a recorded version are skipped as applied).
+const (
+	localMigrationsPath       = "file://migrations/local"        // postgres dialect
+	localSqliteMigrationsPath = "file://migrations/local_sqlite" // sqlite dialect
+	localMigrationsTable      = "schema_migrations_local"
+)
+
+// withMigrationsTableParam appends the x-migrations-table query
+// parameter to a DSN so a migrate instance tracks its version in the
+// given table. Both the postgres and sqlite golang-migrate drivers
+// read this parameter from the DSN.
+func withMigrationsTableParam(dsn, table string) string {
+	sep := "?"
+	if strings.Contains(dsn, "?") {
+		sep = "&"
+	}
+	return dsn + sep + "x-migrations-table=" + table
+}
+
+// runLocalForkMigrations applies the fork-local chain after the
+// upstream chain has succeeded. A missing local directory skips
+// silently so upstream-only checkouts keep working.
+func runLocalForkMigrations(ctx context.Context, dsn string, opts MigrationOptions) error {
+	localPath := localMigrationsPath
+	if strings.HasPrefix(dsn, "sqlite3://") || opts.SQLiteDBPath != "" {
+		localPath = localSqliteMigrationsPath
+	}
+	if _, err := os.Stat(strings.TrimPrefix(localPath, "file://")); err != nil {
+		logger.Infof(ctx, "No local fork migrations (%s); skipping", localPath)
+		return nil
+	}
+
+	logger.Infof(ctx, "Running local fork migrations...")
+	var m *migrate.Migrate
+	if opts.SQLiteDBPath != "" {
+		sqlDB, err := sql.Open("sqlite3", opts.SQLiteDBPath)
+		if err != nil {
+			return fmt.Errorf("failed to open sqlite db for local migrations: %w", err)
+		}
+		defer sqlDB.Close()
+		driver, err := sqlite3migrate.WithInstance(sqlDB, &sqlite3migrate.Config{
+			MigrationsTable: localMigrationsTable,
+		})
+		if err != nil {
+			return fmt.Errorf("failed to create sqlite3 driver for local migrations: %w", err)
+		}
+		if m, err = migrate.NewWithDatabaseInstance(localPath, "sqlite3", driver); err != nil {
+			return fmt.Errorf("failed to create local migrate instance: %w", err)
+		}
+	} else {
+		var err error
+		m, err = migrate.New(localPath, withMigrationsTableParam(dsn, localMigrationsTable))
+		if err != nil {
+			return fmt.Errorf("failed to create local migrate instance: %w", err)
+		}
+	}
+	defer m.Close()
+
+	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
+		// Error-only state: the local chain's version counter is a
+		// different namespace from the upstream chain, so it must not
+		// replace the cached upstream version/dirty snapshot.
+		v, d, vErr := m.Version()
+		detail := fmt.Sprintf("local fork migration failed: %v", err)
+		if vErr == nil {
+			detail = fmt.Sprintf("local fork migration failed at version %d (dirty=%v): %v", v, d, err)
+		}
+		setMigrationErrorOnly(detail)
+		return fmt.Errorf("local fork migration failed: %w", err)
+	}
+	if v, _, err := m.Version(); err == nil {
+		logger.Infof(ctx, "Local fork migrations applied (version %d)", v)
+	}
 	return nil
 }
 
