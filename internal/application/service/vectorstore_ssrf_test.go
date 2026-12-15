@@ -24,62 +24,85 @@ func withSSRFWhitelist(t *testing.T, whitelist string) {
 	})
 }
 
+// sysAdminContext returns a context carrying the system-admin flag.
+func sysAdminContext() context.Context {
+	return context.WithValue(context.Background(), types.SystemAdminContextKey, true)
+}
+
 func TestValidateConnectionAddrSSRF(t *testing.T) {
 	// Whitelist a benign host so "pass" cases have a deterministic, DNS-free
 	// way through. Reject cases use direct private IPs, which are blocked
 	// before any DNS lookup, keeping the test non-flaky.
+	// Whitelisted-host cases run with a system-admin context: the fork
+	// cloud-only policy denies whitelisted hosts to workspace callers.
 	withSSRFWhitelist(t, "vector.allowed.test")
 
 	tests := []struct {
 		name       string
+		ctx        context.Context
 		engineType types.RetrieverEngineType
 		config     types.ConnectionConfig
 		wantError  bool
 	}{
 		{
 			name:       "elasticsearch private IP blocked",
+			ctx:        context.Background(),
 			engineType: types.ElasticsearchRetrieverEngineType,
 			config:     types.ConnectionConfig{Addr: "http://10.0.0.5:9200"},
 			wantError:  true,
 		},
 		{
-			name:       "elasticsearch whitelisted host allowed",
+			name:       "elasticsearch whitelisted host allowed for system admin",
+			ctx:        sysAdminContext(),
 			engineType: types.ElasticsearchRetrieverEngineType,
 			config:     types.ConnectionConfig{Addr: "http://vector.allowed.test:9200"},
 			wantError:  false,
 		},
 		{
+			name:       "elasticsearch whitelisted host rejected for workspace caller",
+			ctx:        context.Background(),
+			engineType: types.ElasticsearchRetrieverEngineType,
+			config:     types.ConnectionConfig{Addr: "http://vector.allowed.test:9200"},
+			wantError:  true,
+		},
+		{
 			name:       "opensearch loopback blocked",
+			ctx:        context.Background(),
 			engineType: types.OpenSearchRetrieverEngineType,
 			config:     types.ConnectionConfig{Addr: "http://127.0.0.1:9200"},
 			wantError:  true,
 		},
 		{
 			name:       "milvus empty addr skipped (presence is validateConnectionConfig's job)",
+			ctx:        context.Background(),
 			engineType: types.MilvusRetrieverEngineType,
 			config:     types.ConnectionConfig{},
 			wantError:  false,
 		},
 		{
 			name:       "doris private IP blocked",
+			ctx:        context.Background(),
 			engineType: types.DorisRetrieverEngineType,
 			config:     types.ConnectionConfig{Addr: "192.168.1.10:9030"},
 			wantError:  true,
 		},
 		{
 			name:       "qdrant host+port private IP blocked",
+			ctx:        context.Background(),
 			engineType: types.QdrantRetrieverEngineType,
 			config:     types.ConnectionConfig{Host: "10.1.2.3", Port: 6334},
 			wantError:  true,
 		},
 		{
-			name:       "qdrant whitelisted host allowed",
+			name:       "qdrant whitelisted host allowed for system admin",
+			ctx:        sysAdminContext(),
 			engineType: types.QdrantRetrieverEngineType,
 			config:     types.ConnectionConfig{Host: "vector.allowed.test", Port: 6334},
 			wantError:  false,
 		},
 		{
 			name:       "weaviate host ok but grpc_address private IP blocked",
+			ctx:        sysAdminContext(),
 			engineType: types.WeaviateRetrieverEngineType,
 			config: types.ConnectionConfig{
 				Host:        "vector.allowed.test",
@@ -88,7 +111,8 @@ func TestValidateConnectionAddrSSRF(t *testing.T) {
 			wantError: true,
 		},
 		{
-			name:       "weaviate both fields whitelisted allowed",
+			name:       "weaviate both fields whitelisted allowed for system admin",
+			ctx:        sysAdminContext(),
 			engineType: types.WeaviateRetrieverEngineType,
 			config: types.ConnectionConfig{
 				Host:        "vector.allowed.test",
@@ -98,18 +122,21 @@ func TestValidateConnectionAddrSSRF(t *testing.T) {
 		},
 		{
 			name:       "sqlite skipped (no remote address)",
+			ctx:        context.Background(),
 			engineType: types.SQLiteRetrieverEngineType,
 			config:     types.ConnectionConfig{},
 			wantError:  false,
 		},
 		{
 			name:       "unknown engine fails closed",
+			ctx:        context.Background(),
 			engineType: types.RetrieverEngineType("some-future-engine"),
 			config:     types.ConnectionConfig{Addr: "http://vector.allowed.test"},
 			wantError:  true,
 		},
 		{
 			name:       "infinity (legacy, unmapped) fails closed",
+			ctx:        context.Background(),
 			engineType: types.InfinityRetrieverEngineType,
 			config:     types.ConnectionConfig{Addr: "http://vector.allowed.test"},
 			wantError:  true,
@@ -118,7 +145,7 @@ func TestValidateConnectionAddrSSRF(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			err := validateConnectionAddrSSRF(tt.engineType, tt.config)
+			err := validateConnectionAddrSSRF(tt.ctx, tt.engineType, tt.config)
 			if tt.wantError {
 				require.Error(t, err)
 			} else {
@@ -135,8 +162,9 @@ func TestValidateConnectionAddrSSRF(t *testing.T) {
 func TestValidateConnectionAddrSSRF_WhitelistSkipsPortBlock(t *testing.T) {
 	withSSRFWhitelist(t, "qdrant")
 	// 6379 (redis) is on the blocklist, but a whitelisted host skips all
-	// checks including the port block.
-	err := validateConnectionAddrSSRF(types.QdrantRetrieverEngineType,
+	// checks including the port block. System-admin context: the fork
+	// cloud-only policy is not under test here.
+	err := validateConnectionAddrSSRF(sysAdminContext(), types.QdrantRetrieverEngineType,
 		types.ConnectionConfig{Host: "qdrant", Port: 6379})
 	require.NoError(t, err)
 }
@@ -162,7 +190,9 @@ func TestValidateConnectionAddrSSRF_Completeness(t *testing.T) {
 		}
 		// All address fields point at a whitelisted host, so the only way to
 		// get an error is the fail-closed default branch (= missing mapping).
-		err := validateConnectionAddrSSRF(et, types.ConnectionConfig{
+		// The system-admin context bypasses the fork cloud-only policy so
+		// only the mapping completeness is under test here.
+		err := validateConnectionAddrSSRF(sysAdminContext(), et, types.ConnectionConfig{
 			Addr:        "any.allowed.test",
 			Host:        "any.allowed.test",
 			GrpcAddress: "any.allowed.test",

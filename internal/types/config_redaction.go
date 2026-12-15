@@ -26,12 +26,13 @@ func WebSearchConfigForResponse(cfg *WebSearchConfig, maskSecrets bool) *WebSear
 // every workspace), so these keys are locked to system administrators:
 // tenant KV updates ignore caller-supplied values for them and per-upload
 // parser_engine_overrides strip them entirely. mineru_api_key (MinerU Cloud
-// BYO key), paddleocr_vl_* and the behavior knobs are deliberately NOT in
-// this set.
+// BYO key), paddleocr_vl_cloud_* and the behavior knobs are deliberately NOT
+// in this set — the self-hosted paddleocr_vl_endpoint IS deployment-locked.
 var ParserDeploymentLockedOverrideKeys = []string{
 	"mineru_endpoint",
 	"mineru_server_api_key",
 	"mineru_vlm_server_url",
+	"paddleocr_vl_endpoint",
 }
 
 // IsParserDeploymentLockedOverrideKey reports whether key is one of the
@@ -73,6 +74,9 @@ func ParserEngineConfigForResponse(cfg *ParserEngineConfig, maskSecrets bool, lo
 		}
 		if out.MinerUVLMServerURL != "" {
 			out.MinerUVLMServerURL = RedactedSecretPlaceholder
+		}
+		if out.PaddleOCRVLEndpoint != "" {
+			out.PaddleOCRVLEndpoint = RedactedSecretPlaceholder
 		}
 	}
 	return &out
@@ -215,6 +219,7 @@ func MergeParserEngineConfigForUpdate(incoming, existing *ParserEngineConfig, pr
 		out.MinerUEndpoint = prev.MinerUEndpoint
 		out.MinerUServerAPIKey = prev.MinerUServerAPIKey
 		out.MinerUVLMServerURL = prev.MinerUVLMServerURL
+		out.PaddleOCRVLEndpoint = prev.PaddleOCRVLEndpoint
 	}
 	// Chat attachment parser rules are configured per agent; preserve any legacy
 	// tenant-level rules when the settings UI omits this field on engine updates.

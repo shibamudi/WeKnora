@@ -413,6 +413,12 @@ func parserEngineEnvDefaults() map[string]string {
 		}
 		m["mineru_server_api_key"] = v
 	}
+	if v := strings.TrimSpace(os.Getenv("PADDLEOCR_VL_ENDPOINT")); v != "" {
+		if m == nil {
+			m = make(map[string]string)
+		}
+		m["paddleocr_vl_endpoint"] = v
+	}
 	return m
 }
 

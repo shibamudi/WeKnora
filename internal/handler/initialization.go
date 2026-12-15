@@ -1140,6 +1140,11 @@ func (h *InitializationHandler) CheckOllamaStatus(c *gin.Context) {
 	if baseURL == "" {
 		baseURL = "http://host.docker.internal:11434"
 	}
+	if !types.IsSystemAdminFromContext(ctx) {
+		// Fork: the Ollama host is deployment topology and is only echoed
+		// to system administrators.
+		baseURL = ""
+	}
 
 	// 检查Ollama服务是否可用
 	err := h.ollamaService.StartService(ctx)

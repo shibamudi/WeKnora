@@ -18,8 +18,12 @@ type WebSearchProviderResponse struct {
 	Description string                         `json:"description" extensions:"x-agent"`
 	Parameters  WebSearchProviderParametersDTO `json:"parameters"`
 	IsDefault   bool                           `json:"is_default" extensions:"x-agent"`
-	CreatedAt   time.Time                      `json:"created_at"`
-	UpdatedAt   time.Time                      `json:"updated_at"`
+	// Fork #1: marks env-seeded deployment rows so the UI can gate
+	// edit/delete affordances for non-system-admins (the backend rejects
+	// those mutations with 403).
+	Seeded    bool      `json:"seeded"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 	// Per-field "configured?" map. See MCPServiceResponse.Credentials.
 	Credentials map[string]CredentialFieldMetadata `json:"credentials,omitempty"`
 }
@@ -46,6 +50,10 @@ func NewWebSearchProviderResponse(ctx context.Context, e *types.WebSearchProvide
 		ExtraConfig: e.Parameters.ExtraConfig,
 	}
 	if !CanViewIntegrationSecrets(ctx) {
+		// Fork #1 host rule: a self-hosted engine base URL is deployment or
+		// workspace topology — hide it from members the same way ProxyURL
+		// and ExtraConfig already are.
+		params.BaseURL = ""
 		params.ProxyURL = ""
 		params.ExtraConfig = nil
 	}
@@ -57,6 +65,7 @@ func NewWebSearchProviderResponse(ctx context.Context, e *types.WebSearchProvide
 		Description: e.Description,
 		Parameters:  params,
 		IsDefault:   e.IsDefault,
+		Seeded:      e.Seeded,
 		CreatedAt:   e.CreatedAt,
 		UpdatedAt:   e.UpdatedAt,
 		Credentials: map[string]CredentialFieldMetadata{

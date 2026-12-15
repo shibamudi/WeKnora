@@ -188,7 +188,7 @@ func TestCreateStore_Success(t *testing.T) {
 		},
 	}
 
-	err := svc.CreateStore(context.Background(), store)
+	err := svc.CreateStore(sysAdminContext(), store)
 	assert.NoError(t, err)
 	assert.Len(t, repo.stores, 1)
 }
@@ -328,7 +328,7 @@ func TestCreateStore_DuplicateCheck_DBStore(t *testing.T) {
 		},
 	}
 
-	err := svc.CreateStore(context.Background(), store)
+	err := svc.CreateStore(sysAdminContext(), store)
 	require.Error(t, err)
 
 	var appErr *errors.AppError
@@ -354,7 +354,7 @@ func TestCreateStore_DuplicateCheck_DBError(t *testing.T) {
 		},
 	}
 
-	err := svc.CreateStore(context.Background(), store)
+	err := svc.CreateStore(sysAdminContext(), store)
 	require.Error(t, err)
 }
 
@@ -384,7 +384,7 @@ func TestCreateStore_DuplicateCheck_EnvStore(t *testing.T) {
 		},
 	}
 
-	err := svc.CreateStore(context.Background(), store)
+	err := svc.CreateStore(sysAdminContext(), store)
 	require.Error(t, err)
 
 	var appErr *errors.AppError
@@ -403,7 +403,7 @@ func TestCreateStore_DuplicateCheck_QdrantEnvStore(t *testing.T) {
 
 	repo := &mockVectorStoreRepo{}
 	svc := NewVectorStoreService(repo, nil, nil, nil, nil)
-	err := svc.CreateStore(context.Background(), &types.VectorStore{
+	err := svc.CreateStore(sysAdminContext(), &types.VectorStore{
 		TenantID: 1, Name: "duplicate", EngineType: types.QdrantRetrieverEngineType,
 		ConnectionConfig: types.ConnectionConfig{Host: "qdrant", Port: 7443, UseTLS: true},
 		IndexConfig:      types.IndexConfig{CollectionPrefix: "custom_vectors"},
@@ -439,7 +439,7 @@ func TestCreateStore_DuplicateCheck_EnvStore_DifferentIndex_Allowed(t *testing.T
 		},
 	}
 
-	err := svc.CreateStore(context.Background(), store)
+	err := svc.CreateStore(sysAdminContext(), store)
 	assert.NoError(t, err)
 }
 
@@ -483,7 +483,7 @@ func TestCreateStore_RegistersInRegistry(t *testing.T) {
 		},
 	}
 
-	err := svc.CreateStore(context.Background(), store)
+	err := svc.CreateStore(sysAdminContext(), store)
 	require.NoError(t, err)
 
 	// Store should be persisted AND registered in registry
@@ -508,7 +508,7 @@ func TestCreateStore_RegistryFailureDoesNotRollBackDB(t *testing.T) {
 	}
 
 	// CreateStore should succeed even if registry fails (best-effort + self-healing)
-	err := svc.CreateStore(context.Background(), store)
+	err := svc.CreateStore(sysAdminContext(), store)
 	assert.NoError(t, err)
 
 	// DB should have the store
@@ -532,7 +532,7 @@ func TestCreateStore_NilRegistryAndFactory(t *testing.T) {
 	}
 
 	// Should work fine without registry (degrades gracefully)
-	err := svc.CreateStore(context.Background(), store)
+	err := svc.CreateStore(sysAdminContext(), store)
 	assert.NoError(t, err)
 	assert.Len(t, repo.stores, 1)
 }

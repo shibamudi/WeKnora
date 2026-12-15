@@ -1,10 +1,14 @@
 package handler
 
 import (
+	"context"
 	"errors"
 	"net/http"
+	"strings"
 
+	"github.com/Tencent/WeKnora/internal/application/service"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/handler/dto"
 	"github.com/Tencent/WeKnora/internal/storageallowlist"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -51,6 +55,27 @@ func storageTenantID(c *gin.Context) uint64 { return c.GetUint64(types.TenantIDC
 // @Security     Bearer
 // @Security     ApiKeyAuth
 // @Router       /storage-backends [get]
+// storageBackendResponseForCaller blanks provider connection data for
+// callers who must not see it. Fork rules 2+4: env-sourced backends are
+// deployment assets — their endpoints (docker service paths, internal
+// hosts) are system-admin-only, so workspace admins see the placeholder.
+// User-created backends are BYO: the workspace admins who configured them
+// keep the round-trip view, while non-admin members get no config at all
+// (KB-level pickers only need id/name/provider).
+func storageBackendResponseForCaller(ctx context.Context, backend *types.StorageBackend) types.StorageBackend {
+	resp := types.NewStorageBackendResponse(backend)
+	if backend.Source == types.StorageBackendSourceEnv {
+		if !types.IsSystemAdminFromContext(ctx) && resp.Config.Endpoint != "" {
+			resp.Config.Endpoint = types.RedactedSecretPlaceholder
+		}
+		return resp
+	}
+	if !dto.RoleFromContext(ctx).HasPermission(types.TenantRoleAdmin) {
+		resp.Config = types.StorageBackendConfig{}
+	}
+	return resp
+}
+
 func (h *StorageBackendHandler) List(c *gin.Context) {
 	tenantID := storageTenantID(c)
 	backends, err := h.repo.List(c.Request.Context(), tenantID)
@@ -60,7 +85,7 @@ func (h *StorageBackendHandler) List(c *gin.Context) {
 	}
 	result := make([]types.StorageBackend, 0, len(backends))
 	for _, backend := range backends {
-		result = append(result, types.NewStorageBackendResponse(backend))
+		result = append(result, storageBackendResponseForCaller(c.Request.Context(), backend))
 	}
 	tenant, _ := types.TenantInfoFromContext(c.Request.Context())
 	var defaultID *string
@@ -92,7 +117,7 @@ func (h *StorageBackendHandler) Get(c *gin.Context) {
 		c.Error(apperrors.NewNotFoundError("storage backend not found"))
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": types.NewStorageBackendResponse(backend)})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": storageBackendResponseForCaller(c.Request.Context(), backend)})
 }
 
 // Create godoc
@@ -109,10 +134,30 @@ func (h *StorageBackendHandler) Get(c *gin.Context) {
 // @Security     Bearer
 // @Security     ApiKeyAuth
 // @Router       /storage-backends [post]
+// validateStorageBackendOutboundURL applies the fork cloud-only policy to a
+// submitted storage backend endpoint for non-system-admin callers: the URL
+// must pass base SSRF validation and must not be a whitelisted
+// deployment-internal host. Delegates to the canonical policy in
+// service.ValidateUserConfiguredOutboundURL so the normalization, SSRF and
+// whitelist rules cannot drift between call sites.
+func validateStorageBackendOutboundURL(ctx context.Context, cfg types.StorageBackendConfig) error {
+	if strings.TrimSpace(cfg.Endpoint) == "" {
+		return nil
+	}
+	if err := service.ValidateUserConfiguredOutboundURL(ctx, cfg.Endpoint); err != nil {
+		return apperrors.NewValidationError(err.Error())
+	}
+	return nil
+}
+
 func (h *StorageBackendHandler) Create(c *gin.Context) {
 	var req storageBackendRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.Error(apperrors.NewBadRequestError(err.Error()))
+		return
+	}
+	if err := validateStorageBackendOutboundURL(c.Request.Context(), req.Config); err != nil {
+		c.Error(err)
 		return
 	}
 	backend := &types.StorageBackend{TenantID: storageTenantID(c), Name: req.Name, Provider: req.Provider, Config: req.Config, Status: req.Status}
@@ -142,6 +187,10 @@ func (h *StorageBackendHandler) Update(c *gin.Context) {
 	var req storageBackendRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.Error(apperrors.NewBadRequestError(err.Error()))
+		return
+	}
+	if err := validateStorageBackendOutboundURL(c.Request.Context(), req.Config); err != nil {
+		c.Error(err)
 		return
 	}
 	backend := &types.StorageBackend{ID: c.Param("id"), TenantID: storageTenantID(c), Name: req.Name, Provider: req.Provider, Config: req.Config, Status: req.Status}
@@ -216,6 +265,10 @@ func (h *StorageBackendHandler) TestRaw(c *gin.Context) {
 	var req storageBackendRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.Error(apperrors.NewBadRequestError(err.Error()))
+		return
+	}
+	if err := validateStorageBackendOutboundURL(c.Request.Context(), req.Config); err != nil {
+		c.Error(err)
 		return
 	}
 	backend := &types.StorageBackend{TenantID: storageTenantID(c), Name: req.Name, Provider: req.Provider, Config: req.Config}

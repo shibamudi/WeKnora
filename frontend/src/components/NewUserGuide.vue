@@ -1,7 +1,7 @@
 <template>
   <SpotlightGuide v-model:active="active" :steps="steps" step-i18n-prefix="newUserGuide.steps"
     :labels-prefix="assistantOnly ? 'assistantEntryGuide' : 'newUserGuide'"
-    @finish="onFinish" @step-change="onStepChange" />
+    @finish="onFinish" />
 </template>
 
 <script setup lang="ts">
@@ -22,7 +22,6 @@ const assistant = useAssistantStore()
 const active = ref(false)
 const assistantOnly = ref(false)
 let openTimer: ReturnType<typeof setTimeout> | null = null
-let settingsOpenedByGuide = false
 
 const assistantStep = computed<SpotlightGuideStep>(() => ({
   key: 'assistant',
@@ -54,41 +53,15 @@ const steps = computed<SpotlightGuideStep[]>(() => assistantOnly.value ? [assist
     placement: 'right',
     before: () => uiStore.expandSidebar(),
   },
-  {
-    key: 'settings',
-    target: '[data-guide="user-menu"]',
-    placement: 'right',
-    before: () => uiStore.expandSidebar(),
-  },
-  {
-    key: 'models',
-    target: '[data-guide="settings-add-model"], [data-guide="settings-models"]',
-    placement: 'left',
-    before: () => {
-      uiStore.openSettings('models')
-      settingsOpenedByGuide = true
-    },
-  },
+  // Fork #1: the settings/models guide steps are dropped — builtin models
+  // are env-materialized into every workspace, so "add a model" is not a
+  // step new users need.
   { key: 'done' },
 ])
-
-const closeGuideSettings = () => {
-  if (settingsOpenedByGuide) {
-    uiStore.closeSettings()
-    settingsOpenedByGuide = false
-  }
-}
 
 const onFinish = () => {
   localStorage.setItem(GLOBAL_USER_GUIDE_KEY, '1')
   localStorage.setItem(ASSISTANT_ENTRY_GUIDE_KEY, '1')
-  closeGuideSettings()
-}
-
-const onStepChange = ({ toKey }: { toKey: string }) => {
-  if (toKey !== 'models') {
-    closeGuideSettings()
-  }
 }
 
 const handleOpenEvent = () => {
@@ -139,6 +112,5 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (openTimer) clearTimeout(openTimer)
   window.removeEventListener(OPEN_NEW_USER_GUIDE_EVENT, handleOpenEvent)
-  closeGuideSettings()
 })
 </script>

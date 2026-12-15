@@ -444,6 +444,12 @@ func (h *SystemHandler) ListParserEngines(c *gin.Context) {
 	connected := reader != nil && reader.IsConnected()
 	remoteEngines := h.fetchRemoteEngines(c.Request.Context(), reader, overrides)
 	engines := docparser.ListAllEngines(connected, overrides, remoteEngines)
+	if !types.IsSystemAdminFromContext(c.Request.Context()) {
+		// Fork: the docreader host is deployment topology; members only need
+		// engine availability.
+		docreaderAddr = ""
+		docreaderTransport = ""
+	}
 	c.JSON(200, gin.H{"code": 0, "msg": "success", "data": engines, "docreader_addr": docreaderAddr, "docreader_transport": docreaderTransport, "connected": connected})
 }
 
@@ -546,6 +552,12 @@ func (h *SystemHandler) CheckParserEngines(c *gin.Context) {
 	connected := reader != nil && reader.IsConnected()
 	remoteEngines := h.fetchRemoteEngines(c.Request.Context(), reader, overrides)
 	engines := docparser.ListAllEngines(connected, overrides, remoteEngines)
+	if !types.IsSystemAdminFromContext(c.Request.Context()) {
+		// Fork: the docreader host is deployment topology; availability
+		// checks must not echo it to workspace admins.
+		docreaderAddr = ""
+		docreaderTransport = ""
+	}
 	c.JSON(200, gin.H{"code": 0, "msg": "success", "data": engines, "docreader_addr": docreaderAddr, "docreader_transport": docreaderTransport, "connected": connected})
 }
 

@@ -81,11 +81,6 @@
           <GeneralSettings />
         </div>
 
-        <!-- Ollama 设置 -->
-        <div v-if="currentSection === 'ollama'" class="section">
-          <OllamaSettings />
-        </div>
-
         <!-- WeKnora Cloud -->
         <div v-if="currentSection === 'weknoracloud'" class="section">
           <WeKnoraCloudSettings />
@@ -226,7 +221,6 @@ import UserProfile from './UserProfile.vue'
 import GeneralSettings from './GeneralSettings.vue'
 import ModelSettings from './ModelSettings.vue'
 import ModelCatalog from '../system/ModelCatalog.vue'
-import OllamaSettings from './OllamaSettings.vue'
 import WebSearchSettings from './WebSearchSettings.vue'
 import ChatHistorySettings from './ChatHistorySettings.vue'
 import MemorySettings from './MemorySettings.vue'
@@ -373,7 +367,9 @@ const navItems = computed(() => {
   }))
   const all: NavItem[] = [
     { key: 'general', icon: 'setting', label: t('general.title') },
-    { key: 'ollama', icon: 'server', label: 'Ollama' },
+    // Fork #1: ollama nav entry removed — this deployment runs no local
+    // Ollama server; the section would only offer a dead configuration
+    // surface. The backend routes stay (harmless status probes).
     { key: 'weknoracloud', icon: '', label: 'WeKnora Cloud' },
     { key: 'models', icon: 'control-platform', label: t('settings.modelManagement') },
     { key: 'websearch', icon: 'search', label: t('settings.webSearchConfig') },
@@ -429,7 +425,7 @@ const navGroups = computed<NavGroup[]>(() => {
     {
       key: 'models_runtime',
       label: t('settings.navGroups.modelsRuntime'),
-      items: pickItems(['models', 'ollama', 'weknoracloud']),
+      items: pickItems(['models', 'weknoracloud']),
     },
     {
       key: 'integrations',
@@ -552,6 +548,16 @@ watch(() => uiStore.settingsInitialSection, (section) => {
       currentSubSection.value = ''
       return
     }
+    // Fork #1: openSettings() entry points can request sections the caller's
+    // role cannot see (e.g. a member clicking a "go configure" hint). Redirect
+    // silently to the first visible section instead of rendering it.
+    if (!canSeeSection(normalizedSection)) {
+      const fallback = navItems.value[0]?.key || 'general'
+      currentSection.value = fallback
+      currentSubSection.value = ''
+      syncSettingsRoute(fallback)
+      return
+    }
     currentSection.value = normalizedSection
     syncSettingsRoute(normalizedSection)
     const navItem = (navItems.value as any[]).find((item) => item.key === normalizedSection)
@@ -594,6 +600,15 @@ watch(
       syncSettingsRoute(fallback)
       return
     }
+    // Fork #1: URL deep links to role-gated sections redirect to the first
+    // visible section instead of rendering the section content.
+    if (!canSeeSection(normalizedSection)) {
+      const fallback = navItems.value[0]?.key || 'general'
+      currentSection.value = fallback
+      currentSubSection.value = ''
+      syncSettingsRoute(fallback)
+      return
+    }
     currentSection.value = normalizedSection
     currentSubSection.value = ''
     syncSettingsRoute(normalizedSection)
@@ -628,6 +643,13 @@ const handleSettingsNav = (e: CustomEvent) => {
       MessagePlugin.warning(t('settings.capabilityUnavailable'))
       currentSection.value = navItems.value[0]?.key || 'general'
       currentSubSection.value = ''
+      return
+    }
+    // Fork #1: same role guard as the other entry paths.
+    if (!canSeeSection(normalizedSection)) {
+      currentSection.value = navItems.value[0]?.key || 'general'
+      currentSubSection.value = ''
+      syncSettingsRoute(currentSection.value)
       return
     }
     currentSection.value = normalizedSection

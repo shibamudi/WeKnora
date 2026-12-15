@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/Tencent/WeKnora/internal/application/service"
 	"github.com/Tencent/WeKnora/internal/config"
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/handler/dto"
@@ -1284,9 +1285,27 @@ func (h *TenantHandler) GetTenantKV(c *gin.Context) {
 	key := secutils.SanitizeForLog(c.Param("key"))
 
 	switch key {
-	case "web-search-config", "parser-engine-config", "storage-engine-config":
+	case "web-search-config", "parser-engine-config":
 		if !dto.CanViewIntegrationSecrets(ctx) {
 			c.Error(errors.NewForbiddenError("integration configuration requires admin access"))
+			return
+		}
+	// Fork #1: the legacy storage-engine-config carries deployment storage
+	// topology (MinIO/S3 endpoints). Like the multi-instance
+	// /storage-backends routes it is system-admin only.
+	case "storage-engine-config":
+		if !types.IsSystemAdminFromContext(ctx) {
+			c.Error(errors.NewForbiddenError("storage engine configuration requires a system administrator"))
+			return
+		}
+	// Fork #1 consistency: these KV keys feed admin-only settings pages and
+	// no member-facing flow reads them — keep the API at the same bar as the
+	// frontend nav. retrieval-config stays readable: the agent/KB editors
+	// (Contributor-reachable) consume it, and it holds behavior parameters
+	// only.
+	case "default-settings", "chat-history-config", "memory-config":
+		if !dto.CanViewIntegrationSecrets(ctx) {
+			c.Error(errors.NewForbiddenError("workspace configuration requires admin access"))
 			return
 		}
 	}
@@ -1346,9 +1365,16 @@ func (h *TenantHandler) UpdateTenantKV(c *gin.Context) {
 	key := secutils.SanitizeForLog(c.Param("key"))
 
 	switch key {
-	case "web-search-config", "parser-engine-config", "storage-engine-config":
+	case "web-search-config", "parser-engine-config":
 		if !dto.CanViewIntegrationSecrets(ctx) {
 			c.Error(errors.NewForbiddenError("integration configuration requires admin access"))
+			return
+		}
+	// Fork #1: legacy storage-engine-config is system-admin only, matching
+	// the multi-instance /storage-backends write routes.
+	case "storage-engine-config":
+		if !types.IsSystemAdminFromContext(ctx) {
+			c.Error(errors.NewForbiddenError("storage engine configuration requires a system administrator"))
 			return
 		}
 	}
@@ -1500,6 +1526,15 @@ func (h *TenantHandler) updateTenantParserEngineConfigInternal(c *gin.Context) {
 	// endpoint or server key.
 	sysAdmin := types.IsSystemAdminFromContext(ctx)
 	merged := types.MergeParserEngineConfigForUpdate(&cfg, tenant.ParserEngineConfig, !sysAdmin)
+	if !sysAdmin {
+		// Fork rule: BYO parser endpoints (PaddleOCR, ODL) submitted by
+		// workspace admins must point at public cloud services, not
+		// whitelisted deployment-internal hosts.
+		if err := validateParserBYOOutboundURLs(ctx, merged); err != nil {
+			c.Error(errors.NewValidationError(err.Error()))
+			return
+		}
+	}
 	if err := validateParserEngineOutboundURLs(merged); err != nil {
 		c.Error(errors.NewValidationError(err.Error()))
 		return
@@ -1570,6 +1605,14 @@ func (h *TenantHandler) updateTenantStorageEngineConfigInternal(c *gin.Context) 
 		return
 	}
 	merged := types.MergeStorageEngineConfigForUpdate(&cfg, tenant.StorageEngineConfig)
+	// Fork #1: even system admins get base SSRF validation on legacy
+	// storage-engine-config endpoints, mirroring the multi-instance
+	// /storage-backends Create/Update path. The deployment-internal MinIO
+	// endpoint stays reachable (whitelisted hosts pass base SSRF).
+	if err := validateStorageEngineConfigOutboundURLs(ctx, merged); err != nil {
+		c.Error(errors.NewValidationError(err.Error()))
+		return
+	}
 	tenant.StorageEngineConfig = merged
 	updatedTenant, err := h.service.UpdateTenant(ctx, tenant)
 	if err != nil {
@@ -1941,6 +1984,80 @@ func validateParserEngineOutboundURLs(cfg *types.ParserEngineConfig) error {
 	if endpoint := strings.TrimSpace(cfg.PaddleOCRVLEndpoint); endpoint != "" {
 		if err := secutils.ValidateURLForSSRF(endpoint); err != nil {
 			return fmt.Errorf("paddleocr_vl_endpoint failed SSRF validation: %v", err)
+		}
+	}
+	return nil
+}
+
+// validateParserBYOOutboundURLs applies the fork cloud-only policy to the
+// BYO parser endpoints of the merged tenant config for non-system-admin
+// callers: these URLs must point at public cloud services and must not be
+// whitelisted deployment-internal hosts. Delegates to the canonical policy
+// in service.ValidateUserConfiguredOutboundURL so the normalization, SSRF
+// and whitelist rules cannot drift between call sites. Deployment-locked
+// fields are excluded — for non-admin callers they already carry the stored
+// values. ODLHybridURL is the only BYO URL field on the config struct
+// (paddleocr_vl_cloud_base_url exists only in per-upload override maps and
+// is covered by service.ValidateUploadParserBYOOutboundURLs).
+func validateParserBYOOutboundURLs(ctx context.Context, cfg *types.ParserEngineConfig) error {
+	if cfg == nil {
+		return nil
+	}
+	if strings.TrimSpace(cfg.ODLHybridURL) == "" {
+		return nil
+	}
+	if err := service.ValidateUserConfiguredOutboundURL(ctx, cfg.ODLHybridURL); err != nil {
+		return fmt.Errorf("odl_hybrid_url: %w", err)
+	}
+	return nil
+}
+
+// validateStorageEngineConfigOutboundURLs validates every provider endpoint
+// of a legacy storage-engine-config update through the canonical outbound
+// policy. System admins only reach this path (the KV key is gated to them),
+// so the whitelist leg is exempt and this is base SSRF plus consistency with
+// the multi-instance /storage-backends routes.
+func validateStorageEngineConfigOutboundURLs(ctx context.Context, cfg *types.StorageEngineConfig) error {
+	if cfg == nil {
+		return nil
+	}
+	check := func(field, rawURL string) error {
+		if strings.TrimSpace(rawURL) == "" {
+			return nil
+		}
+		if err := service.ValidateUserConfiguredOutboundURL(ctx, rawURL); err != nil {
+			return fmt.Errorf("%s: %w", field, err)
+		}
+		return nil
+	}
+	if cfg.MinIO != nil {
+		if err := check("minio endpoint", cfg.MinIO.Endpoint); err != nil {
+			return err
+		}
+	}
+	if cfg.TOS != nil {
+		if err := check("tos endpoint", cfg.TOS.Endpoint); err != nil {
+			return err
+		}
+	}
+	if cfg.S3 != nil {
+		if err := check("s3 endpoint", cfg.S3.Endpoint); err != nil {
+			return err
+		}
+	}
+	if cfg.OSS != nil {
+		if err := check("oss endpoint", cfg.OSS.Endpoint); err != nil {
+			return err
+		}
+	}
+	if cfg.KS3 != nil {
+		if err := check("ks3 endpoint", cfg.KS3.Endpoint); err != nil {
+			return err
+		}
+	}
+	if cfg.OBS != nil {
+		if err := check("obs endpoint", cfg.OBS.Endpoint); err != nil {
+			return err
 		}
 	}
 	return nil

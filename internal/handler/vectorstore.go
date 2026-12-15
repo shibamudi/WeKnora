@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/handler/dto"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
@@ -123,7 +124,7 @@ func (h *VectorStoreHandler) CreateStore(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, gin.H{
 		"success": true,
-		"data":    types.NewVectorStoreResponse(store, "user", false),
+		"data":    vectorStoreResponseForCaller(ctx, store, "user", false),
 	})
 }
 
@@ -156,14 +157,14 @@ func (h *VectorStoreHandler) ListStores(c *gin.Context) {
 	// DB stores → VectorStoreResponse (masked)
 	maskedDBStores := make([]types.VectorStoreResponse, len(dbStores))
 	for i, s := range dbStores {
-		maskedDBStores[i] = types.NewVectorStoreResponse(s, "user", false)
+		maskedDBStores[i] = vectorStoreResponseForCaller(ctx, s, "user", false)
 	}
 
 	// env stores → VectorStore → VectorStoreResponse (masked)
 	envStores := types.BuildEnvVectorStores(os.Getenv("RETRIEVE_DRIVER"), os.Getenv)
 	maskedEnvStores := make([]types.VectorStoreResponse, len(envStores))
 	for i := range envStores {
-		maskedEnvStores[i] = types.NewVectorStoreResponse(&envStores[i], "env", true)
+		maskedEnvStores[i] = vectorStoreResponseForCaller(ctx, &envStores[i], "env", true)
 	}
 
 	// Merge: env stores first, then DB stores
@@ -172,12 +173,32 @@ func (h *VectorStoreHandler) ListStores(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"success": true, "data": allStores})
 }
 
+// vectorStoreResponseForCaller blanks the connection config for callers who
+// must not see it. Fork rules 2+4: env stores are deployment assets — their
+// connection topology (addresses, docker service paths) is system-admin-only.
+// User-created stores are BYO: the workspace admins who configured them keep
+// the round-trip view, while non-admin members get no connection data at all
+// (KB-level pickers only need id/name/engine type).
+func vectorStoreResponseForCaller(ctx context.Context, s *types.VectorStore, source string, readonly bool) types.VectorStoreResponse {
+	resp := types.NewVectorStoreResponse(s, source, readonly)
+	if source == "env" {
+		if !types.IsSystemAdminFromContext(ctx) {
+			resp.VectorStore.ConnectionConfig = types.ConnectionConfig{}
+		}
+		return resp
+	}
+	if !dto.RoleFromContext(ctx).HasPermission(types.TenantRoleAdmin) {
+		resp.VectorStore.ConnectionConfig = types.ConnectionConfig{}
+	}
+	return resp
+}
+
 // GetStore godoc
 // @Summary      Get vector store
 // @Description  Retrieve a single vector store by ID. Supports both DB stores and env stores (__env_* IDs)
 // @Tags         VectorStore
 // @Produce      json
-// @Param        id   path      string  true  "Vector store ID"
+// @Param        id   path      string                true "Vector store ID"
 // @Success      200  {object}  handler.DataResponse{data=types.VectorStoreResponse}   "Vector store details"
 // @Failure      401  {object}  map[string]interface{}   "Unauthorized"
 // @Failure      404  {object}  map[string]interface{}   "Vector store not found"
@@ -204,7 +225,7 @@ func (h *VectorStoreHandler) GetStore(c *gin.Context) {
 		}
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
-			"data":    types.NewVectorStoreResponse(envStore, "env", true),
+			"data":    vectorStoreResponseForCaller(ctx, envStore, "env", true),
 		})
 		return
 	}
@@ -218,7 +239,7 @@ func (h *VectorStoreHandler) GetStore(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    types.NewVectorStoreResponse(store, "user", false),
+		"data":    vectorStoreResponseForCaller(ctx, store, "user", false),
 	})
 }
 
@@ -286,7 +307,7 @@ func (h *VectorStoreHandler) UpdateStore(c *gin.Context) {
 	if result != nil {
 		c.JSON(http.StatusOK, gin.H{
 			"success": true,
-			"data":    types.NewVectorStoreResponse(result, "user", false),
+			"data":    vectorStoreResponseForCaller(ctx, result, "user", false),
 		})
 	} else {
 		c.JSON(http.StatusOK, gin.H{"success": true, "data": nil})

@@ -328,9 +328,13 @@
             <t-input
               v-model="config.paddleocr_vl_endpoint"
               :placeholder="$t('settings.parser.paddleocrVlEndpointPlaceholder')"
+              :disabled="!authStore.isSystemAdmin"
               clearable
-            />
+            >
+              <template v-if="!authStore.isSystemAdmin" #suffix-icon><t-icon name="lock-on" /></template>
+            </t-input>
             <p class="form-desc">{{ $t('settings.parser.paddleocrVlEndpointHint') }}</p>
+            <p v-if="!authStore.isSystemAdmin" class="form-desc">{{ $t('settings.parser.managedBySystemAdmin') }}</p>
           </div>
           <div class="form-item">
             <label class="form-label">{{ $t('settings.parser.featuresLabel', '识别选项') }}</label>

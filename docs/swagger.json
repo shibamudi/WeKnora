@@ -26973,6 +26973,10 @@
                     ],
                     "x-agent": true
                 },
+                "seeded": {
+                    "description": "Fork #1: marks env-seeded deployment rows so the UI can gate\nedit/delete affordances for non-system-admins (the backend rejects\nthose mutations with 403).",
+                    "type": "boolean"
+                },
                 "tenant_id": {
                     "type": "integer"
                 },
@@ -38085,6 +38089,10 @@
                             "$ref": "#/definitions/github_com_Tencent_WeKnora_internal_types.WebSearchProviderType"
                         }
                     ]
+                },
+                "seeded": {
+                    "description": "Fork: rows seeded from deployment env (populateDefaultWebSearchProvider)\nare deployment assets — mutating or deleting them requires a system\nadministrator. Providers a workspace admin creates are unaffected.",
+                    "type": "boolean"
                 },
                 "tenant_id": {
                     "description": "Workspace ID for scoping",

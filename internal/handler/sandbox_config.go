@@ -140,6 +140,28 @@ func toSandboxConfigResponse(e *types.TenantSandboxConfigEntity) sandboxConfigRe
 	}
 }
 
+// toSandboxConfigResponseForCaller strips deployment host topology from the
+// config for non-system-admin callers. Fork rule: hosts (Docker daemon
+// endpoints, Cube/E2B control planes, injected networks, internal registry
+// refs in skill images) are system-admin-only. The chat sandbox panel reads
+// only sandbox_type / desktop_enabled / timeout flags, which are kept.
+func toSandboxConfigResponseForCaller(ctx context.Context, e *types.TenantSandboxConfigEntity) sandboxConfigResponse {
+	resp := toSandboxConfigResponse(e)
+	if types.IsSystemAdminFromContext(ctx) || resp.Config == nil {
+		return resp
+	}
+	cfg := *resp.Config
+	cfg.Cube = nil
+	cfg.E2B = nil
+	cfg.Docker = nil
+	cfg.Network = nil
+	cfg.EnvVars = nil
+	cfg.SkillImage = nil
+	cfg.VolumeMount = nil
+	resp.Config = &cfg
+	return resp
+}
+
 // respondSandboxesStillLive carries the exact inventory that refused the write;
 // recomputing it could race and show the admin a different reason.
 func respondSandboxesStillLive(c *gin.Context, inv service.SandboxInventory) {
@@ -270,7 +292,7 @@ func (h *SandboxConfigHandler) List(c *gin.Context) {
 	}
 	data := make([]sandboxConfigResponse, 0, len(configs))
 	for _, cfg := range configs {
-		data = append(data, toSandboxConfigResponse(cfg))
+		data = append(data, toSandboxConfigResponseForCaller(ctx, cfg))
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success":                    true,
@@ -359,7 +381,7 @@ func (h *SandboxConfigHandler) Get(c *gin.Context) {
 		c.Error(apperrors.NewNotFoundError("sandbox config not found"))
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": toSandboxConfigResponse(cfg)})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": toSandboxConfigResponseForCaller(c.Request.Context(), cfg)})
 }
 
 // Update godoc

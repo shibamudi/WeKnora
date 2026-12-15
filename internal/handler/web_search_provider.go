@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/Tencent/WeKnora/internal/application/service"
 	"github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/handler/dto"
 	infra_web_search "github.com/Tencent/WeKnora/internal/infrastructure/web_search"
@@ -105,7 +106,11 @@ func (h *WebSearchProviderHandler) CreateProvider(c *gin.Context) {
 
 	if err := h.service.CreateProvider(ctx, provider); err != nil {
 		logger.Warnf(ctx, "Failed to create web search provider: %v", err)
-		c.Error(errors.NewInternalServerError(err.Error()))
+		if appErr, ok := errors.IsAppError(err); ok {
+			c.Error(appErr)
+		} else {
+			c.Error(errors.NewInternalServerError(err.Error()))
+		}
 		return
 	}
 
@@ -255,8 +260,12 @@ func (h *WebSearchProviderHandler) UpdateProvider(c *gin.Context) {
 
 	// Build updated entity, keeping immutable fields from existing
 	provider := &types.WebSearchProviderEntity{
-		ID:          id,
-		TenantID:    tenantID,
+		ID:       id,
+		TenantID: tenantID,
+		// Fork: seeded is set at env-seeding time and is immutable via the
+		// API — preserve the stored flag so an update cannot silently drop
+		// the deployment-row protection.
+		Seeded:      existing.Seeded,
 		Name:        secutils.SanitizeForLog(mergedName),
 		Provider:    existing.Provider, // Provider type is immutable after creation
 		Description: secutils.SanitizeForLog(mergedDescription),
@@ -266,7 +275,11 @@ func (h *WebSearchProviderHandler) UpdateProvider(c *gin.Context) {
 
 	if err := h.service.UpdateProvider(ctx, provider); err != nil {
 		logger.Warnf(ctx, "Failed to update web search provider %s: %v", id, err)
-		c.Error(errors.NewInternalServerError(err.Error()))
+		if appErr, ok := errors.IsAppError(err); ok {
+			c.Error(appErr)
+		} else {
+			c.Error(errors.NewInternalServerError(err.Error()))
+		}
 		return
 	}
 
@@ -313,7 +326,11 @@ func (h *WebSearchProviderHandler) DeleteProvider(c *gin.Context) {
 
 	if err := h.service.DeleteProvider(ctx, tenantID, id); err != nil {
 		logger.Warnf(ctx, "Failed to delete web search provider %s: %v", id, err)
-		c.Error(errors.NewInternalServerError(err.Error()))
+		if appErr, ok := errors.IsAppError(err); ok {
+			c.Error(appErr)
+		} else {
+			c.Error(errors.NewInternalServerError(err.Error()))
+		}
 		return
 	}
 
@@ -417,6 +434,18 @@ func (h *WebSearchProviderHandler) TestProviderRaw(c *gin.Context) {
 	var req TestProviderRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.Error(errors.NewBadRequestError(err.Error()))
+		return
+	}
+
+	// Fork #1: a raw test must not probe whitelisted deployment-internal
+	// hosts with caller-supplied URLs — apply the same cloud-only policy as
+	// Create/Update before dialing anything.
+	if err := service.ValidateProviderBYOURLs(ctx, req.Parameters); err != nil {
+		if appErr, ok := errors.IsAppError(err); ok {
+			c.Error(appErr)
+		} else {
+			c.Error(errors.NewBadRequestError(err.Error()))
+		}
 		return
 	}
 

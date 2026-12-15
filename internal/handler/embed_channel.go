@@ -2,6 +2,7 @@ package handler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/application/service"
 	"github.com/Tencent/WeKnora/internal/embedpolicy"
 	apperrors "github.com/Tencent/WeKnora/internal/errors"
+	"github.com/Tencent/WeKnora/internal/handler/dto"
 	"github.com/Tencent/WeKnora/internal/handler/session"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/middleware"
@@ -167,7 +169,7 @@ func (h *EmbedChannelHandler) CreateEmbedChannel(c *gin.Context) {
 	}
 	c.JSON(http.StatusCreated, gin.H{
 		"success": true,
-		"data":    embedChannelResponse(ch, token),
+		"data":    embedChannelResponse(c.Request.Context(), ch, token),
 	})
 }
 
@@ -179,7 +181,7 @@ func (h *EmbedChannelHandler) ListEmbedChannels(c *gin.Context) {
 		writeEmbedMgmtError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": embedChannelsResponse(rows)})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": embedChannelsResponse(c.Request.Context(), rows)})
 }
 
 // ListAllEmbedChannels lists every embed channel in the current tenant, across
@@ -191,13 +193,13 @@ func (h *EmbedChannelHandler) ListAllEmbedChannels(c *gin.Context) {
 		writeEmbedMgmtError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": embedChannelsResponse(rows)})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": embedChannelsResponse(c.Request.Context(), rows)})
 }
 
-func embedChannelsResponse(rows []*types.EmbedChannel) []gin.H {
+func embedChannelsResponse(ctx context.Context, rows []*types.EmbedChannel) []gin.H {
 	data := make([]gin.H, 0, len(rows))
 	for _, ch := range rows {
-		data = append(data, embedChannelResponse(ch, ""))
+		data = append(data, embedChannelResponse(ctx, ch, ""))
 	}
 	return data
 }
@@ -249,7 +251,7 @@ func (h *EmbedChannelHandler) UpdateEmbedChannel(c *gin.Context) {
 		writeEmbedMgmtError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": embedChannelResponse(ch, "")})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": embedChannelResponse(c.Request.Context(), ch, "")})
 }
 
 func (h *EmbedChannelHandler) DeleteEmbedChannel(c *gin.Context) {
@@ -270,7 +272,7 @@ func (h *EmbedChannelHandler) RotateEmbedToken(c *gin.Context) {
 		writeEmbedMgmtError(c, err)
 		return
 	}
-	c.JSON(http.StatusOK, gin.H{"success": true, "data": embedChannelResponse(ch, token)})
+	c.JSON(http.StatusOK, gin.H{"success": true, "data": embedChannelResponse(c.Request.Context(), ch, token)})
 }
 
 func (h *EmbedChannelHandler) IssuePreviewSession(c *gin.Context) {
@@ -810,7 +812,7 @@ func (h *EmbedChannelHandler) GetEmbedChannel(c *gin.Context) {
 	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    embedChannelResponse(ch, ch.PublishToken),
+		"data":    embedChannelResponse(c.Request.Context(), ch, ch.PublishToken),
 	})
 }
 
@@ -844,7 +846,11 @@ func (h *EmbedChannelHandler) GetEmbedChannelStats(c *gin.Context) {
 	})
 }
 
-func embedChannelResponse(ch *types.EmbedChannel, publishToken string) gin.H {
+// embedChannelResponse renders a management row. Fork #1: webhook_url and
+// publish_token are management credentials — they are only included for
+// Admin+ callers (the management UI); Viewer-scoped consumers of the same
+// routes get the row without them.
+func embedChannelResponse(ctx context.Context, ch *types.EmbedChannel, publishToken string) gin.H {
 	row := gin.H{
 		"id":                       ch.ID,
 		"tenant_id":                ch.TenantID,
@@ -863,12 +869,16 @@ func embedChannelResponse(ch *types.EmbedChannel, publishToken string) gin.H {
 		"allow_web_search":         ch.AllowWebSearch,
 		"allow_file_upload":        ch.AllowFileUpload,
 		"default_locale":           ch.DefaultLocale,
-		"webhook_url":              ch.WebhookURL,
-		"has_webhook_secret":       ch.WebhookSecret != "",
-		"created_at":               ch.CreatedAt,
-		"updated_at":               ch.UpdatedAt,
+
+		"has_webhook_secret": ch.WebhookSecret != "",
+		"created_at":         ch.CreatedAt,
+		"updated_at":         ch.UpdatedAt,
 	}
-	if publishToken != "" {
+	includeSecrets := dto.CanViewIntegrationSecrets(ctx)
+	if includeSecrets && ch.WebhookURL != "" {
+		row["webhook_url"] = ch.WebhookURL
+	}
+	if publishToken != "" && includeSecrets {
 		row["publish_token"] = publishToken
 	}
 	return row

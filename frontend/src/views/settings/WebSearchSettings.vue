@@ -16,9 +16,9 @@
         v-for="entity in providerEntities"
         :key="entity.id"
         class="provider-card"
-        :class="[`provider-card--${entity.provider}`, { 'provider-card--clickable': isProviderCardClickable() }]"
-        :role="isProviderCardClickable() ? 'button' : undefined"
-        :tabindex="isProviderCardClickable() ? 0 : undefined"
+        :class="[`provider-card--${entity.provider}`, { 'provider-card--clickable': isProviderCardClickable(entity) }]"
+        :role="isProviderCardClickable(entity) ? 'button' : undefined"
+        :tabindex="isProviderCardClickable(entity) ? 0 : undefined"
         @click="onProviderCardClick($event, entity)"
         @keydown.enter="onProviderCardClick($event, entity)"
       >
@@ -705,10 +705,16 @@ const testConnection = async () => {
   }
 }
 
-const isProviderCardClickable = () => authStore.hasRole('admin')
+// Fork #1: env-seeded provider rows are deployment-managed — the backend
+// rejects edit/delete/credential mutations for non-system-admins with 403,
+// so the affordances must not surface for them.
+const canManageProvider = (entity?: Pick<WebSearchProviderEntity, 'seeded'>) =>
+  authStore.hasRole('admin') && !(entity?.seeded && !authStore.isSystemAdmin)
+
+const isProviderCardClickable = (entity?: WebSearchProviderEntity) => canManageProvider(entity)
 
 const onProviderCardClick = (event: Event, entity: WebSearchProviderEntity) => {
-  if (!isProviderCardClickable()) return
+  if (!canManageProvider(entity)) return
   if (event.type === 'keydown') {
     const ke = event as KeyboardEvent
     if (ke.key !== 'Enter' && ke.key !== ' ') return
@@ -719,13 +725,14 @@ const onProviderCardClick = (event: Event, entity: WebSearchProviderEntity) => {
   editProvider(entity)
 }
 
-const getProviderOptions = (_entity: WebSearchProviderEntity) => {
+const getProviderOptions = (entity: WebSearchProviderEntity) => {
   // Web search providers carry external API credentials; the backend
   // gates every mutation/test behind Admin+ (RegisterWebSearchProviderRoutes).
   // Hide the action menu entirely for non-Admins so they don't trip 403s.
   // 测试连接已挪到编辑抽屉的 footer，不再放在外层菜单里 — 单一入口减少
   // 用户疑惑（"为什么有两个测试入口，结果一样吗？"）。
-  if (!authStore.hasRole('admin')) {
+  // Fork #1: seeded rows additionally need the system-admin bar (backend 403).
+  if (!canManageProvider(entity)) {
     return []
   }
   return [

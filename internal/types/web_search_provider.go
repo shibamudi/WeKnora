@@ -53,6 +53,10 @@ type WebSearchProviderEntity struct {
 	Parameters WebSearchProviderParameters `yaml:"parameters" json:"parameters" gorm:"type:json"`
 	// Whether this is the default provider for the workspace
 	IsDefault bool `yaml:"is_default" json:"is_default" gorm:"default:false"`
+	// Fork: rows seeded from deployment env (populateDefaultWebSearchProvider)
+	// are deployment assets — mutating or deleting them requires a system
+	// administrator. Providers a workspace admin creates are unaffected.
+	Seeded bool `yaml:"seeded" json:"seeded" gorm:"not null;default:false"`
 	// Timestamps
 	CreatedAt time.Time      `yaml:"created_at" json:"created_at"`
 	UpdatedAt time.Time      `yaml:"updated_at" json:"updated_at"`

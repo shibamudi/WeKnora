@@ -39,7 +39,7 @@
           <t-button theme="primary" @click="openAdd">
             {{ $t('settings.skills.addSkill') }}
           </t-button>
-          <t-button v-if="skillConfigs.length === 0 && !hostOnly" theme="default" variant="outline"
+          <t-button v-if="skillConfigs.length === 0 && !hostOnly && authStore.isSystemAdmin" theme="default" variant="outline"
             @click="uiStore.openSettings('sandbox')">
             {{ $t('settings.skills.goSandboxSettings') }}
           </t-button>
@@ -397,6 +397,7 @@ import { useConfigSkillInstallProgress } from '@/composables/useConfigSkillInsta
 import { matchesResourceQuery } from '@/utils/resourceListSearch'
 import { SKILL_ICON } from '@/types/mention'
 import { useUIStore } from '@/stores/ui'
+import { useAuthStore } from '@/stores/auth'
 import { useDeploymentCapabilitiesStore } from '@/stores/deploymentCapabilities'
 import { MAX_SKILL_BUNDLE_SIZE_BYTES, MAX_SKILL_BUNDLE_SIZE_MB } from '@/utils'
 import {
@@ -432,6 +433,7 @@ const emit = defineEmits<{ count: [value: number] }>()
 
 const { t, te, locale } = useI18n()
 const uiStore = useUIStore()
+const authStore = useAuthStore()
 const deploymentCapabilities = useDeploymentCapabilitiesStore()
 const confirmDelete = useConfirmDelete()
 const hostOnly = computed(() => hostSkillsOnly(

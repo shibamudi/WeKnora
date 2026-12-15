@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	werrors "github.com/Tencent/WeKnora/internal/errors"
 	infra_web_search "github.com/Tencent/WeKnora/internal/infrastructure/web_search"
 	"github.com/Tencent/WeKnora/internal/logger"
 	"github.com/Tencent/WeKnora/internal/types"
@@ -21,6 +22,30 @@ func NewWebSearchProviderService(repo interfaces.WebSearchProviderRepository) in
 	return &webSearchProviderService{repo: repo}
 }
 
+// ValidateProviderBYOURLs applies the fork cloud-only policy to the
+// user-configurable URLs of a web search provider for non-system-admin
+// callers: BaseURL (self-hosted engines like SearXNG) and ProxyURL must
+// point at public cloud services, not whitelisted deployment-internal
+// hosts. Returns a ValidationError so handlers map rejections to 400, and is
+// exported for the raw connection-test endpoint, which must apply the same
+// policy before probing caller-supplied URLs.
+func ValidateProviderBYOURLs(ctx context.Context, params types.WebSearchProviderParameters) error {
+	if types.IsSystemAdminFromContext(ctx) {
+		return nil
+	}
+	if baseURL := strings.TrimSpace(params.BaseURL); baseURL != "" {
+		if err := ValidateUserConfiguredOutboundURL(ctx, baseURL); err != nil {
+			return werrors.NewValidationError(fmt.Sprintf("base_url: %v", err))
+		}
+	}
+	if proxyURL := strings.TrimSpace(params.ProxyURL); proxyURL != "" {
+		if err := ValidateUserConfiguredOutboundURL(ctx, proxyURL); err != nil {
+			return werrors.NewValidationError(fmt.Sprintf("proxy_url: %v", err))
+		}
+	}
+	return nil
+}
+
 // CreateProvider creates a new web search provider configuration.
 func (s *webSearchProviderService) CreateProvider(ctx context.Context, provider *types.WebSearchProviderEntity) error {
 	if provider.TenantID == 0 {
@@ -35,8 +60,23 @@ func (s *webSearchProviderService) CreateProvider(ctx context.Context, provider 
 		return err
 	}
 
+	if err := ValidateProviderBYOURLs(ctx, provider.Parameters); err != nil {
+		return err
+	}
+
 	logger.Infof(ctx, "Creating web search provider: tenant=%d, name=%s, type=%s", provider.TenantID, provider.Name, provider.Provider)
 	return s.repo.Create(ctx, provider)
+}
+
+// rejectSeededProviderMutation guards deployment-seeded provider rows
+// (fork): only system administrators may update, rotate credentials on, or
+// delete them. Providers created by workspace admins are unaffected.
+func rejectSeededProviderMutation(ctx context.Context, existing *types.WebSearchProviderEntity) error {
+	if existing == nil || !existing.Seeded || types.IsSystemAdminFromContext(ctx) {
+		return nil
+	}
+	return werrors.NewForbiddenError(
+		"this web search provider is deployment-managed and can only be modified by a system administrator")
 }
 
 // UpdateProvider updates an existing provider.
@@ -56,6 +96,25 @@ func (s *webSearchProviderService) UpdateProvider(ctx context.Context, provider 
 		}
 	}
 
+	existing, err := s.repo.GetByID(ctx, provider.TenantID, provider.ID)
+	if err != nil {
+		return err
+	}
+	// Seeded-row protection runs before parameter validation so a blocked
+	// caller gets the authorization error (403) instead of a validation
+	// error for a row they cannot touch anyway.
+	if err := rejectSeededProviderMutation(ctx, existing); err != nil {
+		return err
+	}
+	if err := ValidateProviderBYOURLs(ctx, provider.Parameters); err != nil {
+		return err
+	}
+	// The seeded flag is owned by env seeding, never by API callers: force
+	// the stored value so an update cannot silently drop the protection.
+	if existing != nil {
+		provider.Seeded = existing.Seeded
+	}
+
 	logger.Infof(ctx, "Updating web search provider: tenant=%d, id=%s", provider.TenantID, provider.ID)
 	return s.repo.Update(ctx, provider)
 }
@@ -72,6 +131,9 @@ func (s *webSearchProviderService) UpdateProviderCredentials(
 	}
 	if existing == nil {
 		return nil, fmt.Errorf("web search provider not found")
+	}
+	if err := rejectSeededProviderMutation(ctx, existing); err != nil {
+		return nil, err
 	}
 
 	if apiKey != nil && *apiKey != "" && *apiKey != existing.Parameters.APIKey {
@@ -98,6 +160,9 @@ func (s *webSearchProviderService) ClearProviderCredential(
 	if existing == nil {
 		return fmt.Errorf("web search provider not found")
 	}
+	if err := rejectSeededProviderMutation(ctx, existing); err != nil {
+		return err
+	}
 	if existing.Parameters.APIKey == "" {
 		return nil
 	}
@@ -111,6 +176,13 @@ func (s *webSearchProviderService) ClearProviderCredential(
 
 // DeleteProvider deletes a provider by tenant + id.
 func (s *webSearchProviderService) DeleteProvider(ctx context.Context, tenantID uint64, id string) error {
+	existing, err := s.repo.GetByID(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if err := rejectSeededProviderMutation(ctx, existing); err != nil {
+		return err
+	}
 	logger.Infof(ctx, "Deleting web search provider: tenant=%d, id=%s", tenantID, id)
 	return s.repo.Delete(ctx, tenantID, id)
 }
@@ -227,6 +299,13 @@ func (s *webSearchProviderService) PatchProviderSettings(
 		return fmt.Errorf("invalid provider type: %s", provider.Provider)
 	}
 	if err := validateProviderParameters(provider.Provider, provider.Parameters); err != nil {
+		return err
+	}
+	existing, err := s.repo.GetByID(ctx, provider.TenantID, provider.ID)
+	if err != nil {
+		return err
+	}
+	if err := rejectSeededProviderMutation(ctx, existing); err != nil {
 		return err
 	}
 	return s.repo.PatchSettings(ctx, provider, fields)

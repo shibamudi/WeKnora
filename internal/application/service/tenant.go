@@ -192,19 +192,21 @@ func (s *tenantService) populateDefaultModelSettings(ctx context.Context, tenant
 	}
 }
 
-// populateDefaultParserEngineConfig copies the deployment-wide MinerU env
-// defaults (MINERU_ENDPOINT / MINERU_SERVER_API_KEY) into a new workspace's
-// ParserEngineConfig, so the parser settings page shows the effective engine
-// configuration the same way populateDefaultModelSettings surfaces default
-// models. Values already present on the tenant (e.g. a workspace created via
-// the SystemAdmin API with explicit config) are never overwritten; runtime
-// parsing still layers env under tenant values via ToOverridesMap.
+// populateDefaultParserEngineConfig copies the deployment-wide parser engine
+// env defaults (MINERU_ENDPOINT / MINERU_SERVER_API_KEY /
+// PADDLEOCR_VL_ENDPOINT) into a new workspace's ParserEngineConfig, so the
+// parser settings page shows the effective engine configuration the same way
+// populateDefaultModelSettings surfaces default models. Values already
+// present on the tenant (e.g. a workspace created via the SystemAdmin API
+// with explicit config) are never overwritten; runtime parsing still layers
+// env under tenant values via ToOverridesMap.
 func (s *tenantService) populateDefaultParserEngineConfig(ctx context.Context, tenant *types.Tenant) {
 	if tenant == nil || tenant.ID == 0 {
 		return
 	}
-	endpoint := strings.TrimSpace(os.Getenv("MINERU_ENDPOINT"))
-	if endpoint == "" {
+	mineruEndpoint := strings.TrimSpace(os.Getenv("MINERU_ENDPOINT"))
+	paddleEndpoint := strings.TrimSpace(os.Getenv("PADDLEOCR_VL_ENDPOINT"))
+	if mineruEndpoint == "" && paddleEndpoint == "" {
 		return
 	}
 	cfg := tenant.ParserEngineConfig
@@ -212,13 +214,17 @@ func (s *tenantService) populateDefaultParserEngineConfig(ctx context.Context, t
 		cfg = &types.ParserEngineConfig{}
 	}
 	changed := false
-	if strings.TrimSpace(cfg.MinerUEndpoint) == "" {
-		cfg.MinerUEndpoint = endpoint
+	if mineruEndpoint != "" && strings.TrimSpace(cfg.MinerUEndpoint) == "" {
+		cfg.MinerUEndpoint = mineruEndpoint
 		changed = true
 	}
 	if apiKey := strings.TrimSpace(os.Getenv("MINERU_SERVER_API_KEY")); apiKey != "" &&
 		strings.TrimSpace(cfg.MinerUServerAPIKey) == "" {
 		cfg.MinerUServerAPIKey = apiKey
+		changed = true
+	}
+	if paddleEndpoint != "" && strings.TrimSpace(cfg.PaddleOCRVLEndpoint) == "" {
+		cfg.PaddleOCRVLEndpoint = paddleEndpoint
 		changed = true
 	}
 	if !changed {
@@ -229,7 +235,7 @@ func (s *tenantService) populateDefaultParserEngineConfig(ctx context.Context, t
 		logger.Warnf(ctx, "[tenant] failed to persist default parser engine config for tenant %d: %v", tenant.ID, err)
 		return
 	}
-	logger.Infof(ctx, "[tenant] populated default parser engine config for tenant %d: mineru endpoint=%s", tenant.ID, endpoint)
+	logger.Infof(ctx, "[tenant] populated default parser engine config for tenant %d: mineru=%v paddle=%v", tenant.ID, mineruEndpoint != "", paddleEndpoint != "")
 }
 
 // populateDefaultWebSearchProvider seeds the deployment-wide default web
@@ -271,6 +277,8 @@ func (s *tenantService) populateDefaultWebSearchProvider(ctx context.Context, te
 		Description: "Default web search provider seeded at workspace creation",
 		Parameters:  params,
 		IsDefault:   true,
+		// Fork: deployment-seeded row — mutations require a system admin.
+		Seeded: true,
 	}
 	if err := s.webSearchRepo.Create(ctx, entity); err != nil {
 		logger.Warnf(ctx, "[tenant] failed to seed default web search provider for tenant %d: %v", tenant.ID, err)

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Tencent/WeKnora/internal/datasource"
+	apperrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/handler/dto"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/gin-gonic/gin"
@@ -75,6 +76,10 @@ func (h *WebSearchProviderHandler) PatchProvider(c *gin.Context) {
 		updated.IsDefault = *patch.IsDefault
 	}
 	if err := h.service.PatchProviderSettings(c.Request.Context(), &updated, fields); err != nil {
+		if appErr, ok := apperrors.IsAppError(err); ok {
+			c.Error(appErr)
+			return
+		}
 		c.JSON(
 			http.StatusBadRequest,
 			gin.H{"error": "Could not update search provider; check its saved configuration."},

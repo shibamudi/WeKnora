@@ -39,8 +39,14 @@ func TestLocalForkMigrationsApplyAfterUpstreamChain(t *testing.T) {
 	var localDirty bool
 	require.NoError(t, db.QueryRow(
 		"SELECT version, dirty FROM schema_migrations_local").Scan(&localVersion, &localDirty))
-	require.Equal(t, 1, localVersion)
+	require.Equal(t, 2, localVersion)
 	require.False(t, localDirty)
+
+	// local/000002 flags deployment-seeded web search provider rows.
+	var seededColumn int
+	require.NoError(t, db.QueryRow(
+		"SELECT COUNT(*) FROM pragma_table_info('web_search_providers') WHERE name = 'seeded'").Scan(&seededColumn))
+	require.Equal(t, 1, seededColumn, "local chain must add web_search_providers.seeded")
 
 	// One pending deferred row per (tenant, trusted_id).
 	_, err := db.Exec("INSERT INTO tenants (name, business) VALUES ('local-fork', 'test')")

@@ -59,16 +59,21 @@ func RegisterSandboxConfigRoutes(
 ) {
 	configs := g.apiKeyGroup(r.Group("/sandbox-configs"), apiKeyFullAccess())
 	{
+		// Fork: sandbox configs carry deployment host topology (Docker
+		// daemon endpoints, E2B/Cube credentials). Reads stay Viewer+ for
+		// the chat sandbox panel but strip connection details for
+		// non-system-admins in the handler; every mutating and inventory
+		// route is system-admin only.
 		configs.GET("", g.Viewer(), h.List)
-		configs.PUT("/workspace-policy", g.Admin(), h.SetWorkspacePolicy)
-		configs.POST("/templates/query", g.Admin(), h.QueryTemplates)
-		configs.POST("", g.Admin(), h.Create)
+		configs.PUT("/workspace-policy", g.SystemAdmin(), h.SetWorkspacePolicy)
+		configs.POST("/templates/query", g.SystemAdmin(), h.QueryTemplates)
+		configs.POST("", g.SystemAdmin(), h.Create)
 		configs.GET("/:id", g.Viewer(), h.Get)
-		configs.PUT("/:id", g.Admin(), h.Update)
-		configs.DELETE("/:id", g.Admin(), h.Delete)
-		configs.GET("/:id/sandboxes", g.Admin(), h.Inventory)
-		configs.GET("/:id/user-sandboxes", g.Admin(), h.ListUserSandboxes)
-		configs.POST("/:id/user-sandboxes/:digest/release", g.Admin(), h.ReleaseUserSandbox)
+		configs.PUT("/:id", g.SystemAdmin(), h.Update)
+		configs.DELETE("/:id", g.SystemAdmin(), h.Delete)
+		configs.GET("/:id/sandboxes", g.SystemAdmin(), h.Inventory)
+		configs.GET("/:id/user-sandboxes", g.SystemAdmin(), h.ListUserSandboxes)
+		configs.POST("/:id/user-sandboxes/:digest/release", g.SystemAdmin(), h.ReleaseUserSandbox)
 		// Skills are Admin+ throughout, reads included: an upload drives a
 		// root shell whose output is baked into the image every session of
 		// this config boots, and the listing names what that image carries.
@@ -269,37 +274,47 @@ func RegisterWebSearchProviderRoutes(
 // Vector stores are tenant-level infrastructure; reads are Viewer+, all
 // writes (and connection tests, which probe external systems with stored
 // credentials) are Admin+.
+//
+// Fork #1: the deployment provides the vector store (pgvector); managing
+// store connections is deployment work — writes and connection tests are
+// system-admin only. Reads stay Viewer+ for KB-level pickers, with
+// connection data stripped in the handler for non-entitled callers.
 func RegisterVectorStoreRoutes(r *gin.RouterGroup, h *handler.VectorStoreHandler, g *rbacGuards) {
 	stores := g.apiKeyGroup(r.Group("/vector-stores"), apiKeyManageVectorStores(apiKeyFullAccess()))
 	{
 		// List available engine types (metadata for UI forms) — Viewer+
 		stores.GET("/types", g.Viewer(), h.ListStoreTypes)
-		// Test with raw credentials (no persistence) — Admin+
-		stores.POST("/test", g.Admin(), h.TestStoreRaw)
+		// Test with raw credentials (no persistence) — system admin
+		stores.POST("/test", g.SystemAdmin(), h.TestStoreRaw)
 		// CRUD
-		stores.POST("", g.Admin(), h.CreateStore)
+		stores.POST("", g.SystemAdmin(), h.CreateStore)
 		stores.GET("", g.Viewer(), h.ListStores)
 		stores.GET("/:id", g.Viewer(), h.GetStore)
-		stores.PUT("/:id", g.Admin(), h.UpdateStore)
-		stores.DELETE("/:id", g.Admin(), h.DeleteStore)
-		// Test existing saved or env store — Admin+
-		stores.POST("/:id/test", g.Admin(), h.TestStoreByID)
+		stores.PUT("/:id", g.SystemAdmin(), h.UpdateStore)
+		stores.DELETE("/:id", g.SystemAdmin(), h.DeleteStore)
+		// Test existing saved or env store — system admin
+		stores.POST("/:id/test", g.SystemAdmin(), h.TestStoreByID)
 	}
 }
 
 // RegisterStorageBackendRoutes manages concrete object/file storage instances.
+//
+// Fork #1: the deployment provides local + System MINIO storage; managing
+// backends is deployment work — writes, connection tests and the default
+// switch are system-admin only. Reads stay Viewer+ for KB-level pickers,
+// with connection data stripped in the handler for non-entitled callers.
 func RegisterStorageBackendRoutes(r *gin.RouterGroup, h *handler.StorageBackendHandler, g *rbacGuards) {
 	backends := g.apiKeyGroup(r.Group("/storage-backends"), apiKeyManageStorageBackends(apiKeyFullAccess()))
 	{
 		backends.GET("/types", g.Viewer(), h.Types)
-		backends.POST("/test", g.Admin(), h.TestRaw)
-		backends.POST("", g.Admin(), h.Create)
+		backends.POST("/test", g.SystemAdmin(), h.TestRaw)
+		backends.POST("", g.SystemAdmin(), h.Create)
 		backends.GET("", g.Viewer(), h.List)
 		backends.GET("/:id", g.Viewer(), h.Get)
-		backends.PUT("/:id", g.Admin(), h.Update)
-		backends.DELETE("/:id", g.Admin(), h.Delete)
-		backends.POST("/:id/test", g.Admin(), h.TestByID)
-		backends.PUT("/:id/default", g.Admin(), h.SetDefault)
+		backends.PUT("/:id", g.SystemAdmin(), h.Update)
+		backends.DELETE("/:id", g.SystemAdmin(), h.Delete)
+		backends.POST("/:id/test", g.SystemAdmin(), h.TestByID)
+		backends.PUT("/:id/default", g.SystemAdmin(), h.SetDefault)
 	}
 }
 

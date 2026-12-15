@@ -4619,6 +4619,18 @@ func (s *knowledgeService) convert(
 			werrors.ErrCodeDocReaderParseFailed, knowledge.ErrorMessage, err)
 		return nil, nil
 	}
+	// Fork #1 rule 5: BYO parser endpoints a non-system-admin caller supplied
+	// per-upload must point at public cloud services.
+	if err := ValidateUploadParserBYOOutboundURLs(ctx, uploadOverrides); err != nil {
+		logger.Errorf(ctx, "Parser BYO endpoint rejected by cloud-only policy: %v", err)
+		knowledge.ParseStatus = "failed"
+		knowledge.ErrorMessage = "Parser endpoint must be a public cloud service"
+		knowledge.UpdatedAt = time.Now()
+		s.repo.UpdateKnowledge(ctx, knowledge)
+		s.failStage(ctx, knowledge.ID, types.StageDocReader,
+			werrors.ErrCodeDocReaderParseFailed, knowledge.ErrorMessage, err)
+		return nil, nil
+	}
 
 	if isURL {
 		if err := secutils.ValidateURLForSSRF(payload.URL); err != nil {
@@ -4834,6 +4846,12 @@ func (s *knowledgeService) preflightReparseEngine(
 	}
 	overrides := MergeParserEngineOverrides(s.getParserEngineOverridesFromContext(ctx), uploadOverrides)
 	applyParserRuleOverrides(overrides, eff.ChunkingConfig, fileType)
+	// Fork #1 rule 5: BYO parser endpoints a non-system-admin caller supplied
+	// per-upload must point at public cloud services.
+	if err := ValidateUploadParserBYOOutboundURLs(ctx, uploadOverrides); err != nil {
+		return werrors.NewBadRequestError(fmt.Sprintf(
+			"Parser BYO endpoint rejected: %v. Only public cloud service URLs may be supplied here.", err))
+	}
 
 	engine := eff.ChunkingConfig.ResolveParserEngineForOverrides(fileType, overrides)
 	if isURL {

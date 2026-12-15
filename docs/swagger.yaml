@@ -1019,6 +1019,12 @@ definitions:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.WebSearchProviderType'
         x-agent: true
+      seeded:
+        description: |-
+          Fork #1: marks env-seeded deployment rows so the UI can gate
+          edit/delete affordances for non-system-admins (the backend rejects
+          those mutations with 403).
+        type: boolean
       tenant_id:
         type: integer
       updated_at:
@@ -9873,6 +9879,12 @@ definitions:
         allOf:
         - $ref: '#/definitions/github_com_Tencent_WeKnora_internal_types.WebSearchProviderType'
         description: 'Provider type: bing, google, duckduckgo, tavily'
+      seeded:
+        description: |-
+          Fork: rows seeded from deployment env (populateDefaultWebSearchProvider)
+          are deployment assets — mutating or deleting them requires a system
+          administrator. Providers a workspace admin creates are unaffected.
+        type: boolean
       tenant_id:
         description: Workspace ID for scoping
         type: integer

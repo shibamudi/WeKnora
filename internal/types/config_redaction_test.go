@@ -92,7 +92,7 @@ func TestParserEngineConfigForResponse_LocksDeploymentFields(t *testing.T) {
 	assert.Equal(t, RedactedSecretPlaceholder, resp.MinerUAPIKey)
 	assert.Equal(t, "advanced", resp.MinerUTier)
 	assert.Equal(t, "auto", resp.MinerUParseMethod)
-	assert.Equal(t, "http://paddle-self-hosted:8080", resp.PaddleOCRVLEndpoint)
+	assert.Equal(t, RedactedSecretPlaceholder, resp.PaddleOCRVLEndpoint)
 }
 
 func TestParserEngineConfigForResponse_LockedFieldsStayEmptyWhenUnset(t *testing.T) {
@@ -147,7 +147,7 @@ func TestIsParserDeploymentLockedOverrideKey(t *testing.T) {
 	for _, key := range ParserDeploymentLockedOverrideKeys {
 		assert.True(t, IsParserDeploymentLockedOverrideKey(key), key)
 	}
-	for _, key := range []string{"mineru_api_key", "mineru_tier", "pdf_force_scanned", "paddleocr_vl_endpoint", "xlsx_first_row_as_header"} {
+	for _, key := range []string{"mineru_api_key", "mineru_tier", "pdf_force_scanned", "paddleocr_vl_cloud_base_url", "xlsx_first_row_as_header"} {
 		assert.False(t, IsParserDeploymentLockedOverrideKey(key), key)
 	}
 }

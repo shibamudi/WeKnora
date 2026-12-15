@@ -18,6 +18,10 @@ export interface WebSearchProviderEntity {
     extra_config?: Record<string, string>
   }
   is_default?: boolean
+  // Fork #1: env-seeded deployment row — the backend rejects edit/delete
+  // credential mutations for non-system-admins; the UI uses this to hide
+  // those affordances.
+  seeded?: boolean
   // Per-field configured? metadata from the main response.
   credentials?: Record<WebSearchCredentialField, { configured: boolean }>
   created_at?: string

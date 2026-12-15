@@ -14,6 +14,11 @@ export type IntegrationTabRole = 'viewer' | 'contributor' | 'admin' | 'owner'
 
 export const INTEGRATION_TAB_MIN_ROLE: Partial<Record<IntegrationTab, IntegrationTabRole>> = {
   api: 'owner',
+  // Fork #1: IM channels, embed widgets and MCP server endpoints are
+  // workspace management config — Contributor/Viewer get no entry.
+  im: 'admin',
+  embed: 'admin',
+  mcpserver: 'admin',
 }
 
 export const INTEGRATION_TAB_CAPABILITY: Partial<Record<IntegrationTab, DeploymentCapabilityKey>> = {

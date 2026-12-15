@@ -82,7 +82,11 @@ func (h *WebSearchProviderCredentialsHandler) Put(c *gin.Context) {
 		logger.ErrorWithFields(ctx, err, map[string]interface{}{
 			"provider_id": secutils.SanitizeForLog(id),
 		})
-		c.Error(errors.NewInternalServerError("failed to update credentials: " + err.Error()))
+		if appErr, ok := errors.IsAppError(err); ok {
+			c.Error(appErr)
+		} else {
+			c.Error(errors.NewInternalServerError("failed to update credentials: " + err.Error()))
+		}
 		return
 	}
 	resp := dto.CredentialsResponse{
@@ -124,7 +128,11 @@ func (h *WebSearchProviderCredentialsHandler) DeleteField(c *gin.Context) {
 			"provider_id": secutils.SanitizeForLog(id),
 			"field":       field,
 		})
-		c.Error(errors.NewInternalServerError("failed to clear credential: " + err.Error()))
+		if appErr, ok := errors.IsAppError(err); ok {
+			c.Error(appErr)
+		} else {
+			c.Error(errors.NewInternalServerError("failed to clear credential: " + err.Error()))
+		}
 		return
 	}
 	c.Status(http.StatusNoContent)

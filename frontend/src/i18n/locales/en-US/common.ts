@@ -108,14 +108,6 @@ export default {
         title: 'Build dedicated agents',
         desc: 'Combine knowledge bases, prompts and tools into reusable agents that capture your expertise.'
       },
-      settings: {
-        title: 'Account & settings',
-        desc: 'Open this to manage your account, members and system settings. You can reopen this tour from the help button next to your name at the top of this menu.'
-      },
-      models: {
-        title: 'Configure your models',
-        desc: 'A key step: add chat, embedding and other models in Model Management so knowledge bases and chat can work. Click "Add model" to get started.'
-      },
       done: {
         title: 'You are all set',
         desc: 'You now know the essentials — start building your knowledge assistant! Revisit this tour anytime from the help button next to your name in this menu.'
