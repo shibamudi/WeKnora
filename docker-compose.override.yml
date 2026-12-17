@@ -70,6 +70,12 @@ services:
       args:
         GOPROXY_ARG: https://goproxy.cn
     ports: !reset []
+    environment:
+      # fork 专属环境变量透传集中在这里，上游 docker-compose.yml 保持零 diff。
+      # QDRANT_VECTOR_DATATYPE=float16：collection 向量 2 字节/维（内存减半、召回
+      # 无损）；留空 = float32。collection 数据类型建后不可改——仅对未创建的
+      # collection 生效，须在该维度首个文档入库前设置。
+      - QDRANT_VECTOR_DATATYPE=${QDRANT_VECTOR_DATATYPE:-}
     volumes:
       - ./config/builtin_models.yaml:/app/config/builtin_models.yaml:ro
       - /var/run/docker.sock:/var/run/docker.sock
@@ -83,6 +89,13 @@ services:
     ports: !reset []
 
   neo4j:
+    ports: !reset []
+    environment:
+      # 个人库图规模用不满；防 JVM 与 PG/Qdrant 抢内存
+      NEO4J_server_memory_heap_max__size: 2G
+      NEO4J_server_memory_pagecache_size: 1G
+
+  qdrant:
     ports: !reset []
 
 networks:
