@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -21,15 +22,20 @@ import (
 const (
 	envQdrantCollection   = "QDRANT_COLLECTION"
 	defaultCollectionName = "weknora_embeddings"
-	fieldContent          = "content"
-	fieldSourceID         = "source_id"
-	fieldSourceType       = "source_type"
-	fieldChunkID          = "chunk_id"
-	fieldKnowledgeID      = "knowledge_id"
-	fieldKnowledgeBaseID  = "knowledge_base_id"
-	fieldTagID            = "tag_id"
-	fieldEmbedding        = "embedding"
-	fieldIsEnabled        = "is_enabled"
+	// envQdrantVectorDatatype (QDRANT_VECTOR_DATATYPE): "float16" halves vector
+	// RAM at no recall cost; empty/"float32" keeps float32. Immutable per
+	// collection — only affects collections not yet created, so set it before
+	// the first document of a dimension is indexed.
+	envQdrantVectorDatatype = "QDRANT_VECTOR_DATATYPE"
+	fieldContent            = "content"
+	fieldSourceID           = "source_id"
+	fieldSourceType         = "source_type"
+	fieldChunkID            = "chunk_id"
+	fieldKnowledgeID        = "knowledge_id"
+	fieldKnowledgeBaseID    = "knowledge_base_id"
+	fieldTagID              = "tag_id"
+	fieldEmbedding          = "embedding"
+	fieldIsEnabled          = "is_enabled"
 )
 
 // NewQdrantRetrieveEngineRepository creates and initializes a new Qdrant repository.
@@ -54,6 +60,16 @@ func NewQdrantRetrieveEngineRepository(client *qdrant.Client, indexCfg *types.In
 // getCollectionName returns the collection name for a specific dimension
 func (q *qdrantRepository) getCollectionName(dimension int) string {
 	return fmt.Sprintf("%s_%d", q.collectionBaseName, dimension)
+}
+
+// qdrantVectorDatatype resolves QDRANT_VECTOR_DATATYPE to the datatype set on
+// collections this process creates. Unset, empty, or unrecognized values keep
+// float32 so deployments without the variable behave exactly as before.
+func qdrantVectorDatatype() *qdrant.Datatype {
+	if strings.EqualFold(strings.TrimSpace(os.Getenv(envQdrantVectorDatatype)), "float16") {
+		return qdrant.Datatype_Float16.Enum()
+	}
+	return qdrant.Datatype_Float32.Enum()
 }
 
 // matchesCollectionName accepts only names generated for a positive dimension.
@@ -165,13 +181,15 @@ func (q *qdrantRepository) ensureCollection(ctx context.Context, dimension int) 
 	}
 
 	if !exists {
-		log.Infof("[Qdrant] Creating collection %s with dimension %d", collectionName, dimension)
-
+		datatype := qdrantVectorDatatype()
+		log.Infof("[Qdrant] Creating collection %s with dimension %d, datatype %v",
+			collectionName, dimension, *datatype)
 		err = q.client.CreateCollection(ctx, &qdrant.CreateCollection{
 			CollectionName: collectionName,
 			VectorsConfig: qdrant.NewVectorsConfig(&qdrant.VectorParams{
 				Size:     uint64(dimension),
 				Distance: qdrant.Distance_Cosine,
+				Datatype: datatype,
 			}),
 			ShardNumber:       types.OptionalUint32(q.shardNumber),
 			ReplicationFactor: types.OptionalUint32(q.replicationFactor),

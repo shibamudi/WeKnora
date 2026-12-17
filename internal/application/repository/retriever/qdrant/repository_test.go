@@ -1134,3 +1134,66 @@ func TestEnsureCollectionReturnsOtherCreateErrors(t *testing.T) {
 		t.Fatalf("no payload index should be created after a failed create, got %v", *indexed)
 	}
 }
+
+func TestQdrantVectorDatatypeEnvParsing(t *testing.T) {
+	cases := []struct {
+		env  string
+		want qdrant.Datatype
+	}{
+		{"", qdrant.Datatype_Float32},
+		{"float32", qdrant.Datatype_Float32},
+		{"float16", qdrant.Datatype_Float16},
+		{"  FLOAT16  ", qdrant.Datatype_Float16},
+		{"int8", qdrant.Datatype_Float32},
+	}
+	for _, tc := range cases {
+		t.Setenv(envQdrantVectorDatatype, tc.env)
+		if got := *qdrantVectorDatatype(); got != tc.want {
+			t.Errorf("qdrantVectorDatatype() with %q = %v, want %v", tc.env, got, tc.want)
+		}
+	}
+}
+
+// ensureCollection must forward QDRANT_VECTOR_DATATYPE to CreateCollection so
+// deployments get float16 collections without manual pre-creation, and keep
+// float32 when the variable is unset.
+func TestEnsureCollectionAppliesEnvVectorDatatype(t *testing.T) {
+	cases := []struct {
+		name string
+		env  string
+		want qdrant.Datatype
+	}{
+		{"float16 from env", "float16", qdrant.Datatype_Float16},
+		{"unset keeps float32", "", qdrant.Datatype_Float32},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(envQdrantVectorDatatype, tc.env)
+			var got qdrant.Datatype
+			client := newInterceptedQdrantClient(t, func(
+				_ context.Context, method string, req, reply any, _ *grpc.ClientConn,
+				_ grpc.UnaryInvoker, _ ...grpc.CallOption,
+			) error {
+				switch request := req.(type) {
+				case *qdrant.CollectionExistsRequest:
+					reply.(*qdrant.CollectionExistsResponse).Result = &qdrant.CollectionExists{Exists: false}
+					return nil
+				case *qdrant.CreateCollection:
+					got = request.GetVectorsConfig().GetParams().GetDatatype()
+					return nil
+				case *qdrant.CreateFieldIndexCollection:
+					return nil
+				default:
+					return fmt.Errorf("unexpected RPC %s", method)
+				}
+			})
+			repo := &qdrantRepository{client: client, collectionBaseName: "vectors"}
+			if err := repo.ensureCollection(context.Background(), 1024); err != nil {
+				t.Fatalf("ensureCollection error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("CreateCollection datatype = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
