@@ -76,9 +76,22 @@ services:
       # 无损）；留空 = float32。collection 数据类型建后不可改——仅对未创建的
       # collection 生效，须在该维度首个文档入库前设置。
       - QDRANT_VECTOR_DATATYPE=${QDRANT_VECTOR_DATATYPE:-}
+      # Docker 沙箱后端预填充（新工作空间种子配置，字段说明见 .env.example G1 段）。
+      # 本机测试连沙箱机 443（校园网丢 2375/2376/9090、放行 443/8080/2222，
+      # mTLS 端口无关）；证书复用本地 docker-tls/ 的 admin 三件套——daemon 只认
+      # CA 签名，CN 不区分。生产 app 机用 docker-compose.main.yml 的 /certs/sandbox。
+      - WEKNORA_SANDBOX_DOCKER_HOST=${WEKNORA_SANDBOX_DOCKER_HOST:-}
+      - WEKNORA_SANDBOX_DOCKER_TLS_CERT_PATH=${WEKNORA_SANDBOX_DOCKER_TLS_CERT_PATH:-}
+      - WEKNORA_SANDBOX_DOCKER_IMAGE=${WEKNORA_SANDBOX_DOCKER_IMAGE:-}
+      - WEKNORA_SANDBOX_DOCKER_RUNTIME=${WEKNORA_SANDBOX_DOCKER_RUNTIME:-}
+      - WEKNORA_SANDBOX_DOCKER_ALLOW_PRIVATE=${WEKNORA_SANDBOX_DOCKER_ALLOW_PRIVATE:-}
     volumes:
       - ./config/builtin_models.yaml:/app/config/builtin_models.yaml:ro
       - /var/run/docker.sock:/var/run/docker.sock
+      # 沙箱机 daemon 的客户端证书（挂载时改名对齐 ca/cert/key.pem 布局）。
+      - ./docker-tls/ca.pem:/certs/sandbox/ca.pem:ro
+      - ./docker-tls/admin-cert.pem:/certs/sandbox/cert.pem:ro
+      - ./docker-tls/admin-key.pem:/certs/sandbox/key.pem:ro
     networks:
       - WeKnora-network
 

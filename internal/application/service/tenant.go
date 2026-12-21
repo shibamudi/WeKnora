@@ -10,6 +10,7 @@ import (
 
 	werrors "github.com/Tencent/WeKnora/internal/errors"
 	"github.com/Tencent/WeKnora/internal/logger"
+	"github.com/Tencent/WeKnora/internal/sandbox"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
 	"github.com/google/uuid"
@@ -291,18 +292,59 @@ func (s *tenantService) populateDefaultWebSearchProvider(ctx context.Context, te
 // new workspaces when WEKNORA_SANDBOX_DOCKER_ENABLED=true. Uses the default
 // sandbox image and conservative resource limits. Admins can override via
 // the workspace sandbox settings page.
+//
+// The daemon connection is seeded from deployment env so a remote-daemon
+// deployment produces a config that can actually connect out of the box:
+//
+//	WEKNORA_SANDBOX_DOCKER_HOST           daemon endpoint, e.g. tcp://10.0.0.2:2376.
+//	                                      Empty keeps the legacy local-socket seed.
+//	WEKNORA_SANDBOX_DOCKER_TLS_CERT_PATH  directory with ca.pem/cert.pem/key.pem on
+//	                                      the app host; required for tcp:// endpoints.
+//	WEKNORA_SANDBOX_DOCKER_IMAGE          image override (default wechatopenai/weknora-sandbox:latest).
+//	WEKNORA_SANDBOX_DOCKER_RUNTIME        OCI runtime selection, e.g. runsc (gVisor).
+//	WEKNORA_SANDBOX_DOCKER_ALLOW_PRIVATE  "true" to allow RFC1918 daemon endpoints.
+//
+// A host that fails the same connection-level validation the settings form
+// applies (scheme, outbound policy, TLS requirement for TCP) skips the seed
+// with a warning: persisting it would defer the error to the first sandbox
+// of the first session, in a form the settings page never showed.
 func (s *tenantService) populateDefaultSandboxConfig(ctx context.Context, tenant *types.Tenant) string {
-	if tenant == nil || tenant.ID == 0 {
+	if s.sandboxConfigRepo == nil || tenant == nil || tenant.ID == 0 {
 		return ""
 	}
 	if enabled := strings.TrimSpace(os.Getenv("WEKNORA_SANDBOX_DOCKER_ENABLED")); !strings.EqualFold(enabled, "true") {
 		return ""
 	}
+	host := strings.TrimSpace(os.Getenv("WEKNORA_SANDBOX_DOCKER_HOST"))
+	tlsCertPath := strings.TrimSpace(os.Getenv("WEKNORA_SANDBOX_DOCKER_TLS_CERT_PATH"))
+	allowPrivate := strings.EqualFold(
+		strings.TrimSpace(os.Getenv("WEKNORA_SANDBOX_DOCKER_ALLOW_PRIVATE")), "true")
+	if host != "" {
+		if err := sandbox.ValidateDockerHost(host, allowPrivate); err != nil {
+			logger.Warnf(ctx,
+				"[tenant] skip default sandbox config for tenant %d: WEKNORA_SANDBOX_DOCKER_HOST %q rejected: %v",
+				tenant.ID, host, err)
+			return ""
+		}
+		if err := sandbox.ValidateDockerRemoteTLS(host, tlsCertPath); err != nil {
+			logger.Warnf(ctx,
+				"[tenant] skip default sandbox config for tenant %d: %v", tenant.ID, err)
+			return ""
+		}
+	}
+	image := strings.TrimSpace(os.Getenv("WEKNORA_SANDBOX_DOCKER_IMAGE"))
+	if image == "" {
+		image = "wechatopenai/weknora-sandbox:latest"
+	}
 	cfg := &types.TenantSandboxConfig{
-		SandboxType:       "docker",
-		DefaultTimeoutSec: 300,
+		SandboxType:           "docker",
+		DefaultTimeoutSec:     300,
+		AllowPrivateEndpoints: allowPrivate,
 		Docker: &types.DockerSandboxConfig{
-			Image: "wechatopenai/weknora-sandbox:latest",
+			Image:       image,
+			Host:        host,
+			TLSCertPath: tlsCertPath,
+			Runtime:     strings.TrimSpace(os.Getenv("WEKNORA_SANDBOX_DOCKER_RUNTIME")),
 		},
 	}
 	entity := &types.TenantSandboxConfigEntity{
@@ -316,7 +358,8 @@ func (s *tenantService) populateDefaultSandboxConfig(ctx context.Context, tenant
 		logger.Warnf(ctx, "[tenant] failed to create default sandbox config for tenant %d: %v", tenant.ID, err)
 		return ""
 	}
-	logger.Infof(ctx, "[tenant] populated default sandbox config for tenant %d: type=docker image=%s", tenant.ID, cfg.Docker.Image)
+	logger.Infof(ctx, "[tenant] populated default sandbox config for tenant %d: type=docker image=%s host=%s",
+		tenant.ID, cfg.Docker.Image, cfg.Docker.Host)
 	return entity.ID
 }
 
