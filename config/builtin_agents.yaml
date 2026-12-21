@@ -82,6 +82,10 @@ builtin_agents:
         - "ask_user"
       web_search_enabled: true
       web_search_max_results: 5
+      # fork: 默认开启技能授权（SkillsEnabled→shell_exec 注册的开关；
+      # "all" 不要求已装技能，仅授权 shell，见 agent_service.go
+      # registerSandboxShellIfAllowed 的 entitlement 语义）。
+      skills_selection_mode: "all"
       reflection_enabled: false
       multi_turn_enabled: true
       faq_priority_enabled: true
@@ -116,6 +120,7 @@ builtin_agents:
       agent_mode: "smart-reasoning"
       agent_type: "data-analysis"
       system_prompt_id: "data_analyst"
+      skills_selection_mode: "all"
       temperature: 0.3
       max_completion_tokens: 0
       max_iterations: 30
@@ -161,6 +166,7 @@ builtin_agents:
       agent_mode: "smart-reasoning"
       agent_type: "wiki-qa"
       system_prompt_id: "wiki_researcher"
+      skills_selection_mode: "all"
       temperature: 0.7
       max_completion_tokens: 0
       max_iterations: 30
@@ -204,6 +210,7 @@ builtin_agents:
       agent_mode: "smart-reasoning"
       agent_type: "custom"
       system_prompt_id: "wiki_fixer"
+      skills_selection_mode: "all"
       temperature: 0.7
       max_completion_tokens: 0
       max_iterations: 30
@@ -296,6 +303,7 @@ builtin_agents:
       agent_mode: "smart-reasoning"
       agent_type: "custom"
       system_prompt_id: "weknora_assistant"
+      skills_selection_mode: "all"
       temperature: 0.3
       max_completion_tokens: 24576
       max_iterations: -1

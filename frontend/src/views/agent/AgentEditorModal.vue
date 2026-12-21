@@ -2183,7 +2183,10 @@ const webSearchProviderList = ref<WebSearchProviderEntity[]>([]);
 const skillCatalog = ref<SkillCatalogItem[]>([]);
 const catalogReady = ref(false);
 const installingCatalogId = ref('');
-const skillsSelectionMode = ref<'all' | 'selected' | 'none'>('none');
+// Skills 默认 "all"：远程沙箱后端上 shell_exec 的注册开关是技能授权
+// （agent_service.go registerSandboxShellIfAllowed），默认关闭会让新智能体
+// 没有命令执行能力。"all" 不要求已安装技能。
+const skillsSelectionMode = ref<'all' | 'selected' | 'none'>('all');
 const hostOnly = computed(() => hostSkillsOnly(
   deploymentCapabilities.isSupported('settings.sandbox.remote'),
   deploymentCapabilities.isSupported('settings.sandbox.host'),
@@ -3779,10 +3782,11 @@ watch(() => props.visible, async (val) => {
         }
       }
       formData.value = newFormData;
-      // 新建智能体：知识库默认 "全部"，MCP / Skills 仍默认 "不使用"。
+      // 新建智能体：知识库默认 "全部"，MCP 仍默认 "不使用"，Skills 默认
+      // "全部"（技能授权 = shell_exec 注册的开关，见上方 skillsSelectionMode 注释）。
       kbSelectionMode.value = 'all';
       mcpSelectionMode.value = 'none';
-      skillsSelectionMode.value = 'none';
+      skillsSelectionMode.value = 'all';
 
       // 新建智能推理 agent 时，立即应用默认的 agent_type 预设
       // （补齐 system_prompt / allowed_tools / kb_selection_mode 等），
