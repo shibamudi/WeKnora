@@ -1,11 +1,38 @@
 <template>
     <div class="aside_box" :class="{ 'aside_box--collapsed': uiStore.sidebarCollapsed, 'aside_box--resizing': uiStore.sidebarResizing }">
-        <!-- 展开时：Logo + 搜索/折叠按钮同行 -->
+        <!-- 第一行：品牌（山大 logo + 竖线 + 智识文库，logo 与标题垂直居中） -->
         <div class="logo_row" v-if="!uiStore.sidebarCollapsed">
             <div class="logo_box" @click="router.push('/platform/knowledge-bases')" style="cursor: pointer;">
-                <img class="logo" src="@/assets/img/weknora.png" alt="">
+                <img class="sdu_logo" src="@/assets/img/sdu-logo.svg" alt="">
+                <span class="brand_divider"></span>
+                <span class="brand_name">智识文库</span>
                 <sup v-if="isLiteEdition" class="lite-badge">Lite</sup>
             </div>
+        </div>
+        <!-- 折叠时：展开按钮 -->
+        <t-tooltip v-else :content="t('menu.expandSidebar')" placement="right">
+            <div class="menu_item sidebar-toggle-item" @click="uiStore.toggleSidebar">
+                <div class="menu_item-box">
+                    <div class="menu_icon">
+                        <svg class="icon icon--toggle" viewBox="0 0 20 20" width="16" height="16" fill="none"
+                            xmlns="http://www.w3.org/2000/svg">
+                            <rect x="1.5" y="1.5" width="17" height="17" rx="3" stroke="currentColor"
+                                stroke-width="1.5" />
+                            <line x1="7.5" y1="1.5" x2="7.5" y2="18.5" stroke="currentColor" stroke-width="1.5" />
+                            <line x1="5" y1="10" x2="3" y2="8" stroke="currentColor" stroke-width="1.5"
+                                stroke-linecap="round" />
+                            <line x1="5" y1="10" x2="3" y2="12" stroke="currentColor" stroke-width="1.5"
+                                stroke-linecap="round" />
+                        </svg>
+                    </div>
+                </div>
+            </div>
+        </t-tooltip>
+
+        <!-- 第二行：「基于」+ WeKnora 标识（左）与助手/搜索/折叠按钮（右） -->
+        <div class="brand_powered" v-if="!uiStore.sidebarCollapsed">
+            <span>基于</span>
+            <img class="logo" src="@/assets/img/weknora.png" alt="WeKnora">
             <div class="logo_actions">
                 <t-tooltip v-if="assistantStore.entry === 'sidebar'" :content="assistantName" placement="bottom">
                     <AssistantButton data-guide="assistant-entry" icon-only :icon-size="18" :label="assistantName"
@@ -33,25 +60,6 @@
                 </div>
             </div>
         </div>
-        <!-- 折叠时：展开按钮 -->
-        <t-tooltip v-else :content="t('menu.expandSidebar')" placement="right">
-            <div class="menu_item sidebar-toggle-item" @click="uiStore.toggleSidebar">
-                <div class="menu_item-box">
-                    <div class="menu_icon">
-                        <svg class="icon icon--toggle" viewBox="0 0 20 20" width="16" height="16" fill="none"
-                            xmlns="http://www.w3.org/2000/svg">
-                            <rect x="1.5" y="1.5" width="17" height="17" rx="3" stroke="currentColor"
-                                stroke-width="1.5" />
-                            <line x1="7.5" y1="1.5" x2="7.5" y2="18.5" stroke="currentColor" stroke-width="1.5" />
-                            <line x1="5" y1="10" x2="3" y2="8" stroke="currentColor" stroke-width="1.5"
-                                stroke-linecap="round" />
-                            <line x1="5" y1="10" x2="3" y2="12" stroke="currentColor" stroke-width="1.5"
-                                stroke-linecap="round" />
-                        </svg>
-                    </div>
-                </div>
-            </div>
-        </t-tooltip>
 
         <!-- 空间选择器：仅在用户可切换空间时显示 -->
         <TenantSelector v-if="canAccessAllTenants && !uiStore.sidebarCollapsed" />
@@ -1296,7 +1304,7 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
     --sidebar-text-inset: calc(var(--sidebar-inset-x) + var(--sidebar-icon-size) + var(--sidebar-icon-gap)); // 36px
 
     min-width: 0;
-    width: var(--sidebar-width, 260px);
+        width: var(--sidebar-width, 260px);
     flex-shrink: 0;
     padding: 8px 4px 6px;
     background: var(--td-bg-color-sidebar);
@@ -1369,11 +1377,37 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        // 保留侧栏顶部留白，让 Logo 和操作按钮与窗口顶边保持舒适间距
+        // 保留侧栏顶部留白，让品牌行（logo 与标题垂直居中）与窗口顶边保持舒适间距
         height: 39px;
         margin: 0 0 4px;
         flex-shrink: 0;
         padding: 0 2px 0 var(--sidebar-inset-x);
+    }
+
+    // 第二行：「基于」+ WeKnora 标识（左）与操作按钮组（右），与校徽左缘对齐
+    .brand_powered {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        height: 28px;
+        margin: 0 0 4px;
+        padding: 0 2px 0 var(--sidebar-inset-x);
+        font-size: 11px;
+        line-height: 16px;
+        color: var(--td-text-color-placeholder);
+        white-space: nowrap;
+        user-select: none;
+        flex-shrink: 0;
+
+        .logo {
+            height: 12px;
+            width: auto;
+            display: block;
+        }
+
+        .logo_actions {
+            margin-left: auto;
+        }
     }
 
     .sidebar-toggle {
@@ -1402,9 +1436,28 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
         min-width: 0;
         overflow: hidden;
 
-        .logo {
-            width: 108px;
-            height: auto;
+        // 山大完整 logo（校徽 + SHANDONG UNIVERSITY 字标）；
+        // 深色模式经文件末尾全局规则白色化（brightness(0) invert(1)）
+        .sdu_logo {
+            height: 32px;
+            width: auto;
+            flex-shrink: 0;
+        }
+
+        // logo 32px : 标题 15px，中间灰色竖线分隔（logo 与标题垂直居中）
+        .brand_divider {
+            width: 1px;
+            height: 16px;
+            margin: 0 10px;
+            background: var(--td-component-stroke);
+            flex-shrink: 0;
+        }
+
+        .brand_name {
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--td-text-color-primary);
+            white-space: nowrap;
         }
 
         .lite-badge {
@@ -1843,7 +1896,7 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
     user-select: none;
 }
 
-// 顶部 logo_row 右侧的图标按钮组（搜索 + 折叠），与折叠按钮风格一致
+// 侧栏头部第二行右侧的图标按钮组（助手/搜索/折叠），与折叠按钮风格一致
 .logo_actions {
     display: flex;
     align-items: center;
@@ -2019,9 +2072,14 @@ const resizeSidebar = (delta: number, keyboard: boolean) => {
 }
 </style>
 <style lang="less">
-// Dark mode: invert dark logo to light
-html[theme-mode="dark"] .aside_box .logo_box .logo {
+// Dark mode: invert dark WeKnora mark to light（仅 brand_powered 行；SDU logo 走下方白色化规则）
+html[theme-mode="dark"] .aside_box .brand_powered .logo {
     filter: invert(1) hue-rotate(180deg);
+}
+
+// Dark mode: 山大 logo（校红 #E42B33）白色化——压暗成黑再反转，透明背景保留
+html[theme-mode="dark"] .aside_box .logo_box .sdu_logo {
+    filter: brightness(0) invert(1);
 }
 
 // Dark mode: 滚动条在深色背景下需要更亮的颜色才看得见
