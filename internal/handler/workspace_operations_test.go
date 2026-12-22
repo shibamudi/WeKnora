@@ -47,7 +47,10 @@ func TestCurrentWorkspaceProfilePersistsOnlyRequestedFields(t *testing.T) {
 		require.NoError(t, db.Create(tenant).Error)
 	}
 	svc := service.NewTenantService(repository.NewTenantRepository(db), nil, nil, nil, nil, nil, nil)
-	h := &TenantHandler{service: svc}
+	h := &TenantHandler{
+		service:     svc,
+		userService: &tenantPolicyUserService{user: &types.User{ID: "owner", TenantID: 7}},
+	}
 	caller := types.Caller{TenantID: 7, UserID: "owner", Role: types.TenantRoleOwner}
 	enforce := true
 	cfg := &config.Config{Tenant: &config.TenantConfig{EnableRBAC: &enforce}}
@@ -103,10 +106,13 @@ func TestCurrentWorkspaceProfilePersistsOnlyRequestedFields(t *testing.T) {
 	} {
 		assert.Equal(t, http.StatusBadRequest, request("PATCH", body).Code, body)
 	}
-	// An unrecognized privileged field cannot change stored settings.
+	// A privileged field in a regular owner's body is rejected outright and
+	// nothing is applied (local fork: storage_quota is a recognized but
+	// admin-only field, so it 403s instead of being silently dropped;
+	// status remains unknown and ignored either way).
 	require.Equal(
 		t,
-		http.StatusOK,
+		http.StatusForbidden,
 		request("PATCH", `{"description":"Updated","storage_quota":9999,"status":"suspended"}`).Code,
 	)
 	saved = types.Tenant{}
@@ -114,6 +120,7 @@ func TestCurrentWorkspaceProfilePersistsOnlyRequestedFields(t *testing.T) {
 	assert.Equal(t, int64(1024), saved.StorageQuota)
 	assert.Equal(t, "active", saved.Status)
 	assert.Equal(t, "New name", saved.Name, "omitted name must remain unchanged")
+	assert.Empty(t, saved.Description, "a rejected body must not apply any field")
 	for _, role := range []types.TenantRole{
 		types.TenantRoleViewer,
 		types.TenantRoleContributor,

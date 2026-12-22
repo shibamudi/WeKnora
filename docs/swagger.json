@@ -23376,7 +23376,7 @@
                         "required": true
                     },
                     {
-                        "description": "空间名称或描述",
+                        "description": "空间名称/描述（Owner 均可）；或 storage_quota（字节，0=不限，仅系统管理员/跨空间超管/平台 API key）",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -44382,6 +44382,12 @@
                     "type": "string",
                     "maxLength": 128,
                     "minLength": 1,
+                    "x-agent": true
+                },
+                "storage_quota": {
+                    "description": "New storage quota in bytes; 0 = unlimited. Admin-only (see above).",
+                    "type": "integer",
+                    "minimum": 0,
                     "x-agent": true
                 }
             }

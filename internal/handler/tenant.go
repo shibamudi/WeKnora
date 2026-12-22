@@ -100,10 +100,15 @@ type createTenantRequest struct {
 
 // updateTenantRequest is the JSON body for PUT /tenants/:id. Only the
 // fields an Owner is permitted to mutate via the public API are bound;
-// everything else (storage_quota, status, business, api_key, agent /
-// retrieval / storage configs, ...) is intentionally NOT writable here
-// — those go through dedicated endpoints (PUT /tenants/kv/:key, ...)
-// that have their own validation.
+// everything else (status, business, api_key, agent / retrieval / storage
+// configs, ...) is intentionally NOT writable here — those go through
+// dedicated endpoints (PUT /tenants/kv/:key, ...) that have their own
+// validation.
+//
+// Local fork: storage_quota is the one admin-only extra. A SystemAdmin or
+// cross-tenant superuser may resize any workspace's quota through this
+// field (0 = unlimited); for everyone else sending it is a 403, which is
+// the explicit contract the frontend admin UI relies on.
 //
 // Pointers so we can distinguish "not sent" from "explicit empty
 // string"; when nil we leave the existing column untouched.
@@ -112,6 +117,8 @@ type updateTenantRequest struct {
 	Name *string `json:"name" binding:"omitempty,min=1,max=128" extensions:"x-agent"`
 	// New description, at most 512 characters; empty clears it. Omission preserves it.
 	Description *string `json:"description" binding:"omitempty,max=512" extensions:"x-agent"`
+	// New storage quota in bytes; 0 = unlimited. Admin-only (see above).
+	StorageQuota *int64 `json:"storage_quota,omitempty" binding:"omitempty,min=0" extensions:"x-agent"`
 }
 
 type apiPrincipalConfigRequest struct {
@@ -249,7 +256,9 @@ func (h *TenantHandler) CreateTenant(c *gin.Context) {
 	}
 	apiKeyScope, hasAPIKeyScope := types.TenantAPIKeyScopeFromContext(ctx)
 	platformCaller := hasAPIKeyScope && apiKeyScope.IsPlatform()
-	catalogManager := caller.CanAccessAllTenants || platformCaller
+	// Local fork: 系统管理员与跨空间超管同等对待——自助创建关闭后
+	// SystemAdmin 仍是手动创建空间（含全量字段）的唯一人工通道。
+	catalogManager := caller.CanAccessAllTenants || caller.IsSystemAdmin || platformCaller
 
 	// Deployment-level policy: ordinary users may be restricted to joining
 	// existing workspaces by invitation. This check is authoritative; the
@@ -373,8 +382,9 @@ func (h *TenantHandler) CreateTenant(c *gin.Context) {
 		// is committed; if we landed over the cap, roll back this
 		// tenant + its membership so the bound holds in steady state.
 		// We only do this for non-superusers (the only path that has
-		// a cap) — superusers are exempt above.
-		if !caller.CanAccessAllTenants {
+		// a cap) — superusers are exempt above. SystemAdmin (local fork)
+		// creates through the catalog-manager path and is equally exempt.
+		if !caller.CanAccessAllTenants && !caller.IsSystemAdmin {
 			memberships, listErr := h.memberService.ListByUser(ctx, caller.ID)
 			if listErr != nil {
 				logger.Errorf(ctx, "Post-create quota recount failed for user %s tenant %d: %v",
@@ -560,7 +570,7 @@ func (h *TenantHandler) GetTenant(c *gin.Context) {
 // @Accept       json
 // @Produce      json
 // @Param        id       path      int           true  "空间ID"
-// @Param        request  body      updateTenantRequest  true  "空间名称或描述"
+// @Param        request  body      updateTenantRequest  true  "空间名称/描述（Owner 均可）；或 storage_quota（字节，0=不限，仅系统管理员/跨空间超管/平台 API key）"
 // @Success      200      {object}  handler.DataResponse{data=dto.TenantResponse}  "更新后的空间"
 // @Failure      400      {object}  errors.AppError         "请求参数错误"
 // @Security     Bearer
@@ -578,22 +588,45 @@ func (h *TenantHandler) UpdateTenant(c *gin.Context) {
 	}
 
 	// Strict whitelist: only Name / Description are mutable through the
-	// public PUT. Storage quota, status, business, configs, api_key and
-	// every other privileged column live behind dedicated endpoints
+	// public PUT — plus the admin-gated storage_quota (local fork, see
+	// updateTenantRequest). Status, business, configs, api_key and every
+	// other privileged column stay behind dedicated endpoints
 	// (PUT /tenants/kv/:key, ...). Without this, an
 	// Owner — including any user who just self-served a tenant — could
-	// flip status / bump storage_quota by simply crafting an extended
-	// JSON body. Pointers distinguish "field omitted" from "explicit
-	// empty string" so we can leave untouched columns alone.
+	// flip status by simply crafting an extended JSON body. Pointers
+	// distinguish "field omitted" from "explicit empty string" so we can
+	// leave untouched columns alone.
 	var req updateTenantRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		logger.Error(ctx, "Failed to parse request parameters", err)
 		c.Error(errors.NewValidationError("Invalid request data").WithDetails(err.Error()))
 		return
 	}
-	if req.Name == nil && req.Description == nil {
-		_ = c.Error(errors.NewValidationError("name or description is required"))
+	if req.Name == nil && req.Description == nil && req.StorageQuota == nil {
+		_ = c.Error(errors.NewValidationError("name, description or storage_quota is required"))
 		return
+	}
+
+	// Admin-only quota resize. The 403 is explicit (rather than silently
+	// dropping the field) so a regular Owner crafting an extended body gets
+	// a deterministic refusal — same defense-in-depth posture as the
+	// whitelist itself.
+	var resizeQuota *int64
+	if req.StorageQuota != nil {
+		caller, err := h.userService.GetCurrentUser(ctx)
+		if err != nil || caller == nil {
+			c.Error(errors.NewUnauthorizedError("authentication required"))
+			return
+		}
+		apiKeyScope, hasAPIKeyScope := types.TenantAPIKeyScopeFromContext(ctx)
+		platformCaller := hasAPIKeyScope && apiKeyScope.IsPlatform()
+		if !caller.IsSystemAdmin && !caller.CanAccessAllTenants && !platformCaller {
+			logger.Warnf(ctx, "Quota resize denied for non-admin caller user=%s tenant=%d",
+				caller.ID, id)
+			c.Error(errors.NewForbiddenError("storage_quota requires a system administrator"))
+			return
+		}
+		resizeQuota = req.StorageQuota
 	}
 
 	if req.Name != nil {
@@ -609,16 +642,52 @@ func (h *TenantHandler) UpdateTenant(c *gin.Context) {
 		req.Description = &trimmed
 	}
 
-	updatedTenant, err := h.service.UpdateTenantProfile(ctx, id, req.Name, req.Description)
-	if err != nil {
-		if appErr, ok := errors.IsAppError(err); ok {
-			logger.Error(ctx, "Failed to update workspace: application error", appErr)
-			c.Error(appErr)
-		} else {
-			logger.ErrorWithFields(ctx, err, nil)
-			c.Error(errors.NewInternalServerError("Failed to update workspace").WithDetails(err.Error()))
+	var updatedTenant *types.Tenant
+	if resizeQuota != nil {
+		// Quota path: load the full row, apply quota (and any profile fields
+		// sent alongside) and persist through the full-column update — the
+		// same write pattern the KV config handlers use.
+		tenant, err := h.service.GetTenantByID(ctx, id)
+		if err != nil {
+			if appErr, ok := errors.IsAppError(err); ok {
+				c.Error(appErr)
+			} else {
+				c.Error(errors.NewInternalServerError("Failed to load workspace").WithDetails(err.Error()))
+			}
+			return
 		}
-		return
+		if req.Name != nil {
+			tenant.Name = *req.Name
+		}
+		if req.Description != nil {
+			tenant.Description = *req.Description
+		}
+		tenant.StorageQuota = *resizeQuota
+		updatedTenant, err = h.service.UpdateTenant(ctx, tenant)
+		if err != nil {
+			if appErr, ok := errors.IsAppError(err); ok {
+				logger.Error(ctx, "Failed to update workspace quota: application error", appErr)
+				c.Error(appErr)
+			} else {
+				logger.ErrorWithFields(ctx, err, nil)
+				c.Error(errors.NewInternalServerError("Failed to update workspace").WithDetails(err.Error()))
+			}
+			return
+		}
+		logger.Infof(ctx, "Tenant quota resized by admin, ID: %d, quota: %d", id, *resizeQuota)
+	} else {
+		var err error
+		updatedTenant, err = h.service.UpdateTenantProfile(ctx, id, req.Name, req.Description)
+		if err != nil {
+			if appErr, ok := errors.IsAppError(err); ok {
+				logger.Error(ctx, "Failed to update workspace: application error", appErr)
+				c.Error(appErr)
+			} else {
+				logger.ErrorWithFields(ctx, err, nil)
+				c.Error(errors.NewInternalServerError("Failed to update workspace").WithDetails(err.Error()))
+			}
+			return
+		}
 	}
 
 	logger.Infof(
