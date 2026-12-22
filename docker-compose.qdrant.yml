@@ -1,0 +1,30 @@
+# ============================================================
+# 正式部署 · Qdrant 专用机（独立 compose 项目，不叠加上游文件）
+#
+#   启动:  docker compose -f docker-compose.qdrant.yml up -d
+#   备份:  curl -X POST http://127.0.0.1:6333/collections/<name>/snapshots
+#          （快照落在 qdrant_data 卷内，docker compose cp 取走）
+#   迁移:  快照 restore 到新机 → 主应用机改 QDRANT_HOST 一行 → 重启 app
+#
+# 网络安全（三层闸）：
+#   1. 云安全组：6334 源 IP 限定为主应用机（跨 VPC 用 WireGuard，ports 绑 WG IP）
+#   2. QDRANT__SERVICE__API_KEY 与主应用机 .env 的 QDRANT_API_KEY 同值
+#   3. REST 6333 仅绑本机回环，只留运维口
+#
+# collection 由主应用机的 WeKnora 自动创建（维度后缀命名），
+# QDRANT_VECTOR_DATATYPE=float16 在主应用机 .env 设置，本机无需配置。
+# ============================================================
+services:
+  qdrant:
+    image: qdrant/qdrant:v1.16.2
+    container_name: weknora-qdrant
+    restart: unless-stopped
+    ports:
+      - "6334:6334"
+      - "127.0.0.1:6333:6333"
+    environment:
+      - QDRANT__SERVICE__API_KEY=${QDRANT_API_KEY:-}
+    volumes:
+      - qdrant_data:/qdrant/storage
+volumes:
+  qdrant_data:
