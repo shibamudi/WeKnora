@@ -81,6 +81,11 @@ func IsTenantAccessible(
 	if user.TenantID == targetTenantID {
 		return true
 	}
+	// Local fork: system administrators can enter any workspace; the
+	// CanAccessAllTenants attribute path below still requires the flag.
+	if user.IsSystemAdmin {
+		return true
+	}
 	if cfg != nil && cfg.Tenant != nil && cfg.Tenant.EnableCrossTenantAccess && user.CanAccessAllTenants {
 		return true
 	}
@@ -106,6 +111,14 @@ func RequireCrossTenantAccess(cfg *config.Config) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ctx := c.Request.Context()
 		if scope, ok := types.TenantAPIKeyScopeFromContext(ctx); ok && scope.IsPlatform() {
+			c.Next()
+			return
+		}
+		// Local fork: a system administrator is a cross-tenant operator by
+		// definition and is NOT gated by EnableCrossTenantAccess, which was
+		// built to gate the CanAccessAllTenants attribute. Without this the
+		// SystemAdmin cannot even list workspaces to manage their quotas.
+		if u, ok := ctx.Value(types.UserContextKey).(*types.User); ok && u != nil && u.IsSystemAdmin {
 			c.Next()
 			return
 		}

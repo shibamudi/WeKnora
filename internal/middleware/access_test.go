@@ -352,3 +352,41 @@ func assertEnvelope(t *testing.T, w *httptest.ResponseRecorder, wantStatus int, 
 		t.Fatalf("envelope error.message must be non-empty, got body=%s", w.Body.String())
 	}
 }
+
+// ---------- Local fork: SystemAdmin crosses unconditionally ----------
+
+// sysAdminCtx mirrors what the auth middleware builds for a system
+// administrator: the user row plus the SystemAdminContextKey it derives.
+func sysAdminCtx(user *types.User) context.Context {
+	ctx := context.WithValue(context.Background(), types.UserContextKey, user)
+	ctx = context.WithValue(ctx, types.UserIDContextKey, user.ID)
+	return context.WithValue(ctx, types.SystemAdminContextKey, true)
+}
+
+func TestIsCrossTenantSuperuser_SystemAdminPassesEvenWithFlagOff(t *testing.T) {
+	// The EnableCrossTenantAccess flag gates the CanAccessAllTenants
+	// attribute, not the platform-admin role: a SystemAdmin keeps working
+	// even when the flag is off (default deployments).
+	ctx := sysAdminCtx(&types.User{ID: "sys-admin"})
+	if !IsCrossTenantSuperuser(ctx, cfgCrossTenant(false)) {
+		t.Fatalf("system admin must pass even with the flag off")
+	}
+	if !IsCrossTenantSuperuser(ctx, nil) {
+		t.Fatalf("system admin must pass with a nil cfg")
+	}
+}
+
+func TestIsTenantAccessible_SystemAdminForeignTenantAllows(t *testing.T) {
+	user := &types.User{ID: "sys-admin", TenantID: 1, IsSystemAdmin: true}
+	if !IsTenantAccessible(context.Background(), user, 42, nil, cfgCrossTenant(false)) {
+		t.Fatalf("system admin must access a foreign tenant without membership")
+	}
+}
+
+func TestRequireCrossTenantAccess_SystemAdminPassesFlagOff(t *testing.T) {
+	w := runCrossTenantHandler(cfgCrossTenant(false),
+		&types.User{ID: "sys-admin", IsSystemAdmin: true})
+	if w.Code != http.StatusOK {
+		t.Fatalf("system admin must pass with the flag off, got %d", w.Code)
+	}
+}
