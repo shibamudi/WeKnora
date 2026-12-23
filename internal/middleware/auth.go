@@ -26,6 +26,14 @@ const (
 	maxExternalUserTokenTTL        = 24 * time.Hour
 )
 
+// ContextKeyPresentedAuthorization is the gin-context key holding the raw
+// Authorization header exactly as the caller presented it, captured just
+// before authenticateTrustedHeaders strips it from the request. Only code
+// that deliberately binds to the presented credential (sandbox terminal and
+// desktop ticket minting) may read it; generic auth decisions must keep
+// using the trusted-header identity instead.
+const ContextKeyPresentedAuthorization = "weknora.presented_authorization"
+
 var (
 	errMissingDirectHeader      = errors.New("missing external user id header")
 	errInvalidExternalUserID    = errors.New("invalid external user id")
@@ -231,6 +239,17 @@ func authenticateTrustedHeaders(
 	}
 
 	// Strip credential headers so downstream code cannot be confused by them.
+	// The presented Authorization value is stashed on the gin context first:
+	// sandbox terminal / desktop ticket minting re-reads the presented access
+	// token to bind the short-lived handshake ticket to it (browser WebSocket
+	// handshakes cannot carry Authorization), and that binding must survive
+	// an identity that arrived via trusted headers. The minting handler still
+	// encodes the trusted-header user in the ticket and rejects a stashed
+	// token owned by anyone else, so restoring credential visibility here
+	// does not reopen the identity confusion the strip was closing.
+	if presented := c.GetHeader("Authorization"); presented != "" {
+		c.Set(ContextKeyPresentedAuthorization, presented)
+	}
 	c.Request.Header.Del("Authorization")
 	c.Request.Header.Del("X-API-Key")
 

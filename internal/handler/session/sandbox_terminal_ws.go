@@ -416,8 +416,23 @@ func terminalErrorFrame(err error) (code, message string) {
 	}
 }
 
+// sandboxTerminalBearerToken returns the access token the caller presented.
+// It prefers the live Authorization header and falls back to the copy the
+// trusted-header middleware stashed before stripping it: in trusted-header
+// deployments the request is authenticated by proxy-injected headers, so
+// the JWT branch never runs, yet ticket minting still needs the presented
+// Bearer to bind the ticket to its access-token row. Minting rejects a
+// presented token owned by a different user than the authenticated one, so
+// the fallback cannot cross identities.
 func sandboxTerminalBearerToken(c *gin.Context) string {
 	header := strings.TrimSpace(c.GetHeader("Authorization"))
+	if header == "" {
+		if stashed, ok := c.Get(middleware.ContextKeyPresentedAuthorization); ok {
+			if stashedStr, isString := stashed.(string); isString {
+				header = strings.TrimSpace(stashedStr)
+			}
+		}
+	}
 	if !strings.HasPrefix(header, "Bearer ") {
 		return ""
 	}
