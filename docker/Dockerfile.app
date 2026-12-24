@@ -19,9 +19,17 @@ RUN curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --pr
     mkdir -p /usr/local/cargo && \
     printf '[source.crates-io]\nreplace-with = "rsproxy-sparse"\n[source.rsproxy-sparse]\nregistry = "sparse+https://rsproxy.cn/index/"\n[net]\ngit-fetch-with-cli = true\n' > /usr/local/cargo/config.toml
 COPY scripts/build_browserskill.sh scripts/browserskill-release.json ./scripts/
+# Predownloaded BrowserSkill source tarballs (artifacts/browserskill-source/,
+# gitignored) — the build script prefers them over any network fetch.
+COPY artifacts/browserskill-source/ ./artifacts/browserskill-source/
 ARG TARGETOS
 ARG TARGETARCH
-RUN bash scripts/build_browserskill.sh /opt/weknora/browserskill "${TARGETOS}/${TARGETARCH}"
+# Cache the cargo target dir across builds: a pinned-version bump or a
+# mid-build failure then recompiles only changed crates instead of
+# restarting the whole ~700-crate cold build (the Go builder's module cache
+# already gets the same treatment below).
+RUN --mount=type=cache,target=/cargo-target \
+    CARGO_TARGET_DIR=/cargo-target bash scripts/build_browserskill.sh /opt/weknora/browserskill "${TARGETOS}/${TARGETARCH}"
 
 # Build stage
 FROM golang:1.26-bookworm AS builder

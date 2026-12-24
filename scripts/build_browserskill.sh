@@ -32,8 +32,17 @@ output_dir="$(cd "$output_dir" && pwd)"
 build_dir="$(mktemp -d /tmp/weknora-bsk-build.XXXXXX)"
 trap 'rm -rf "$build_dir"' EXIT
 
-git clone --no-checkout https://github.com/Tencent/BrowserSkill.git "$build_dir/source"
-git -C "$build_dir/source" checkout --detach "$source_commit"
+# Predownloaded source wins over the network fetch: put
+# BrowserSkill-<commit>.tar.gz in artifacts/browserskill-source/ (gitignored)
+# for offline or throttled-network builds.
+cached_tarball="$repo_root/artifacts/browserskill-source/BrowserSkill-${source_commit}.tar.gz"
+if [ -f "$cached_tarball" ]; then
+  mkdir -p "$build_dir/source"
+  tar -xzf "$cached_tarball" -C "$build_dir/source" --strip-components=1
+else
+  git clone --no-checkout https://github.com/Tencent/BrowserSkill.git "$build_dir/source"
+  git -C "$build_dir/source" checkout --detach "$source_commit"
+fi
 (
   cd "$build_dir/source"
   npx --yes pnpm@10.17.0 install --frozen-lockfile
