@@ -164,7 +164,7 @@ func TestBrowserTurnRetention(t *testing.T) {
 		calls              []string
 		cancel, fail, keep bool
 	}{
-		{name: "research closes", calls: []string{`{"method":"observe"}`}},
+		{name: "default retains", keep: true, calls: []string{`{"method":"observe"}`}},
 		{
 			name: "requested open page", keep: true,
 			calls: []string{
@@ -172,6 +172,12 @@ func TestBrowserTurnRetention(t *testing.T) {
 			},
 		},
 		{name: "human handoff", calls: []string{`{"method":"request_help","prompt":"Please sign in"}`}, keep: true},
+		{
+			name: "finished lookup closes",
+			calls: []string{
+				`{"method":"navigate","url":"https://example.com"}`, `{"method":"observe","keep_open":false}`,
+			},
+		},
 		{
 			name: "resolved handoff",
 			calls: []string{
@@ -208,4 +214,34 @@ func TestBrowserTurnRetention(t *testing.T) {
 			require.NoError(t, manager.cleanupErr)
 		})
 	}
+}
+
+func TestBrowserResultCarriesRetentionHint(t *testing.T) {
+	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(7))
+	ctx = context.WithValue(ctx, types.UserIDContextKey, "alice")
+	manager := &browserLifecycleManager{}
+	tool := NewBrowserSkillTool(nil, browserskill.Scope{Tenant: 7, User: "alice"}, "chat")
+	tool.manager = manager
+
+	result, err := tool.Execute(ctx, json.RawMessage(`{"method":"observe"}`))
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Empty(t, result.Data["model_note"], "retention is the default; no note")
+
+	result, err = tool.Execute(ctx, json.RawMessage(`{"method":"observe","keep_open":false}`))
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Equal(t, browserRetentionHint, result.Data["model_note"])
+	require.JSONEq(t, `{}`, result.Output, "operation evidence stays verbatim")
+
+	result, err = tool.Execute(ctx, json.RawMessage(`{"method":"navigate","url":"https://example.com","keep_open":true}`))
+	require.NoError(t, err)
+	require.True(t, result.Success)
+	require.Empty(t, result.Data["model_note"], "sticky true clears the note")
+
+	manager.callErr = errors.New("operation failed")
+	result, err = tool.Execute(ctx, json.RawMessage(`{"method":"observe"}`))
+	require.NoError(t, err)
+	require.False(t, result.Success)
+	require.Empty(t, result.Data["model_note"], "failures carry recovery hints, not notes")
 }

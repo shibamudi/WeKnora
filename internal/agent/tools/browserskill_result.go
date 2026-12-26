@@ -10,6 +10,17 @@ import (
 	"github.com/Tencent/WeKnora/internal/types"
 )
 
+// browserRetentionHint guards the turn-end retention contract after an
+// explicit opt-out, through the model_note Data channel on successful
+// results while keep_open is false. Retention is this fork's default, so
+// the note fires only when the model itself set keep_open:false — it
+// reminds the model that the tabs and window close at turn end and must
+// not be described as open afterwards. Output evidence stays verbatim;
+// only the model-facing envelope carries the note.
+const browserRetentionHint = "[retention] keep_open=false: task tabs close and the window is removed when this " +
+	"turn ends. Correct for a finished lookup; do not describe the page as open afterwards. " +
+	"Pass keep_open:true on a later call to keep pages open instead."
+
 func browserToolFailure(method string, err error) *types.ToolResult {
 	var rpcErr *browserskill.RPCError
 	if !errors.As(err, &rpcErr) {

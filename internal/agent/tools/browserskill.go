@@ -43,13 +43,18 @@ func BrowserSkillScope(ctx context.Context) browserskill.Scope {
 }
 
 // NewBrowserSkillTool creates a session-bound adapter to upstream RPC.
+// Fork deviation: keep_open defaults to true. Retained tasks keep their
+// pages and Agent Window across turns; upstream instead closes task tabs
+// on every successful turn unless the model opts in, which field evidence
+// showed models never do — they reported closed pages as open and rebuilt
+// the window on every turn. An explicit keep_open:false opts a turn out.
 func NewBrowserSkillTool(
 	manager *browserskill.Manager,
 	scope browserskill.Scope,
 	session string,
 	searchInstructions ...string,
 ) *BrowserSkillTool {
-	return &BrowserSkillTool{
+	tool := &BrowserSkillTool{
 		BaseTool: NewBaseTool(
 			"local_browser",
 			browserDescription(searchInstructions),
@@ -59,6 +64,8 @@ func NewBrowserSkillTool(
 		scope:   scope,
 		session: session,
 	}
+	tool.keepOpen.Store(true)
+	return tool
 }
 
 // Execute validates tool arguments and dispatches through the authorized task.
@@ -126,7 +133,14 @@ func (t *BrowserSkillTool) Execute(ctx context.Context, args json.RawMessage) (*
 		t.failed.Store(true)
 		return browserToolFailure(method, err), nil
 	}
-	return t.interpretResult(method, result), nil
+	reply := t.interpretResult(method, result)
+	if reply.Success && !t.keepOpen.Load() {
+		if reply.Data == nil {
+			reply.Data = map[string]any{}
+		}
+		reply.Data["model_note"] = browserRetentionHint
+	}
+	return reply, nil
 }
 
 // Cleanup reclaims successful temporary tasks; unfinished work retains its pages.

@@ -307,7 +307,7 @@ func (r *Registry) ModelToolResultForTool(toolName string, result *types.ToolRes
 	}
 	if r == nil || r.sources == nil {
 		if result.Success {
-			return result.Output + outputFilesPrompt(result)
+			return result.Output + modelNotePrompt(result) + outputFilesPrompt(result)
 		}
 		return failedToolModelText(result.Output, result.Error) + outputFilesPrompt(result)
 	}
@@ -337,7 +337,22 @@ func (r *Registry) ModelToolResultForTool(toolName string, result *types.ToolRes
 	if result.Success && (toolName == "call_mcp_tool" || strings.HasPrefix(toolName, "mcp_")) {
 		modelOutput += r.mcpSourceCandidates(result.Output)
 	}
-	return r.resources.EncodeText(modelOutput) + outputFilesPrompt(result)
+	return r.resources.EncodeText(modelOutput) + modelNotePrompt(result) + outputFilesPrompt(result)
+}
+
+// modelNotePrompt appends a host-authored note from result.Data["model_note"].
+// Tools use it to restate operating contracts the model must act on this turn
+// (e.g. local_browser retention); unlike Output, which is verbatim operation
+// evidence, the note is guidance layered on the model-facing envelope only.
+// It rides on success results: failures already carry recovery hints.
+func modelNotePrompt(result *types.ToolResult) string {
+	if result == nil || !result.Success {
+		return ""
+	}
+	if note, _ := result.Data["model_note"].(string); note != "" {
+		return "\n" + note
+	}
+	return ""
 }
 
 func outputFilesPrompt(result *types.ToolResult) string {

@@ -164,8 +164,11 @@ Task tabs:
   or request_help attempts. Continue operation only resumes a paused task; it does not
   approve borrowing. After explicit resume, a fresh borrow still needs browser approval.
   Return borrowed tabs instead of closing them. Window membership alone grants no access.
-- Successful turns close created tabs and return borrowed tabs. keep_open:true retains the
-  task for a requested open page, deliverable or unfinished form. request_help retains it
-  automatically; clear keep_open after resolution if unnecessary. Pages with human
-  participation are preserved by the extension at session stop. Retention applies per turn.
+- Task tabs and the Agent Window persist by default: keep_open defaults to true, so pages
+  this task opened stay available in later turns of the conversation. Pass keep_open:false
+  only when a lookup is complete and the user no longer needs the pages; false is sticky
+  for the rest of the turn, the tabs and window then close at turn end, and you must not
+  describe the page as open after setting it. Return borrowed user tabs with tab_return
+  when done with them regardless of keep_open. request_help always retains. Pages with
+  human participation are preserved by the extension at session stop.
   Failed, paused or cancelled work retains pages.`

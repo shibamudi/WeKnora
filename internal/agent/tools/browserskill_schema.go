@@ -57,7 +57,7 @@ const browserToolParameters = `{
     },
     "keep_open": {
       "type": "boolean",
-      "description": "Keep this task open after the turn for a deliverable or human step. Default false."
+      "description": "Keep this task's pages and window after the turn. Default true. Pass false only when a lookup is finished and the user no longer needs the pages; after false, tabs close at turn end and the page must not be described as open."
     },
     "action": {
       "type": "string",

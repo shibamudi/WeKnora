@@ -781,3 +781,30 @@ func TestWebFetchReferencesStayBoundToSuppliedPages(t *testing.T) {
 	require.NotContains(t, failed, `id="url://2"`)
 	require.Equal(t, "url://2", registry.RegisterWeb("https://example.com/two", "Second"))
 }
+
+func TestModelToolResultForToolAppendsModelNote(t *testing.T) {
+	registry := NewRegistry(true)
+	note := "[retention] keep_open=false: task-created tabs close at turn end."
+
+	got := registry.ModelToolResultForTool("local_browser", &types.ToolResult{
+		Success: true,
+		Output:  `{"ok":true}`,
+		Data:    map[string]interface{}{"model_note": note},
+	})
+	require.Contains(t, got, `{"ok":true}`)
+	require.Contains(t, got, note)
+
+	got = registry.ModelToolResultForTool("local_browser", &types.ToolResult{
+		Success: true,
+		Output:  `{"ok":true}`,
+	})
+	require.Equal(t, `{"ok":true}`, got)
+
+	got = registry.ModelToolResultForTool("local_browser", &types.ToolResult{
+		Success: false,
+		Output:  `{}`,
+		Error:   "boom",
+		Data:    map[string]interface{}{"model_note": note},
+	})
+	require.NotContains(t, got, note)
+}
