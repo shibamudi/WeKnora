@@ -85,6 +85,14 @@ services:
       - WEKNORA_SANDBOX_DOCKER_IMAGE=${WEKNORA_SANDBOX_DOCKER_IMAGE:-}
       - WEKNORA_SANDBOX_DOCKER_RUNTIME=${WEKNORA_SANDBOX_DOCKER_RUNTIME:-}
       - WEKNORA_SANDBOX_DOCKER_ALLOW_PRIVATE=${WEKNORA_SANDBOX_DOCKER_ALLOW_PRIVATE:-}
+      # 本地 Traefik 终止 TLS 后 nginx 用 $scheme 覆写 X-Forwarded-Proto=http，
+      # 回环主机名走 pairingOrigin loopback 分支生成 ws:// 链接；而 Traefik 80 入口
+      # 永久 301 到 443，WebSocket 不跟随重定向 → 扩展连不上。固定 wss 配对端点；
+      # Traefik 默认证书已由 gateway-cas 的 traefik/dynamic/tls.yml 换成本地 CA
+      # （WeKnora Local Dev CA）签发的 localhost 证书，CA 装入 macOS 系统钥匙串后
+      # Edge/Chrome 原生信任 wss://localhost，无需浏览器 flag。
+      # 上游 docker-compose.yml 未透传此变量，故在 fork override 补透传。
+      - BROWSERSKILL_PUBLIC_URL=${BROWSERSKILL_PUBLIC_URL:-wss://localhost/weknora/api/v1/local-browser/extension}
     volumes:
       - ./config/builtin_models.yaml:/app/config/builtin_models.yaml:ro
       - /var/run/docker.sock:/var/run/docker.sock
